@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- RabbitMQ definitions for the worker's quorum queues, dead-letter queues and dead-letter exchange, in the image at `/usr/share/crucible/rabbitmq/50-crucible-ingestion-worker.json` and attached to each release.
+- `QUEUE_DECLARE=passive` uses the queue the broker's definitions declare and exits if it is missing. A failed job is then rejected for the broker to dead-letter, keeping its properties, instead of being copied to `FAILED_QUEUE`; `FAILED_QUEUE` and `NOT_SUPPORTED_QUEUE` apply only to `QUEUE_DECLARE=declare`, the default.
+- The message's `message_id`, when present, is logged when a job starts.
+
 ## [0.5.0] - 2026-11-24
 
 Registration of the worker's ingestors with the API. crucible-ingestion 0.3.5.

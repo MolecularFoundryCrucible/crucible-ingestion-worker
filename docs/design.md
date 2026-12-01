@@ -108,7 +108,7 @@ Following RabbitMQ's guidance and pika's documented pattern:
 - Manual acknowledgements, sent only after the final status update reaches the API.
 - `prefetch_count=1`, so each worker holds one job and idle workers get the next one.
 - The job runs in a worker thread; the connection thread keeps serving heartbeats and acknowledges through `add_callback_threadsafe`.
-- Quorum queues with a delivery limit and a dead-letter queue (`ingestion-<suffix>-<tier>-failed`, at-least-once dead-lettering), replacing the hand-copied failed queue. A message that keeps crashing the worker is parked for inspection instead of looping. Switching a queue from classic to quorum means declaring new queues, so the API and the worker must agree on names and arguments; this is a migration step, not an in-place change.
+- Quorum queues with a delivery limit and a dead-letter queue (`crucible.ingestion.<tier>.failed`, at-least-once dead-lettering), replacing the hand-copied failed queue. A message that keeps crashing the worker is parked for inspection instead of looping. The topology is declared by definitions each component ships (the API its exchanges, the worker its queues, bindings and dead-letter exchange), tunables are deployment policies, and the worker declares passively. The new names let a deployment cut over beside the old classic queues, since a queue's type cannot change in place.
 - Redelivery can run a job twice. The worker skips a request whose status is already final, which covers most redeliveries. A job interrupted mid-way stays `started` and runs again, and the library is only partly idempotent today: child datasets are de-duplicated by name and scientific metadata is merged (`overwrite=False`), but thumbnails are added again on every run, and keywords depend on whether the API de-duplicates them. Making reruns safe is a requirement on `crucible-ingestion` (skip existing thumbnails), not a property it has yet.
 
 ## Configuration
@@ -164,7 +164,7 @@ Each step keeps production working; production is on API 3.3.1 and mounted acces
 1. Done: rename the repository and package; remove the auto-bump; Dockerfile hygiene; pin a released library.
 2. Done: generic configuration with the Foundry's current values supplied by its deployment, reading through the existing mounts; same queues and message format. Heartbeat-safe threading and `prefetch_count=1`. First release to ghcr; the Foundry deploys it from `mf-crucible-deploy`.
 3. Direct reads from GCS and S3 in the worker (released in 0.3.0). The ingestor input interface in crucible-ingestion; signed-link references in the worker (with `file_mfid` from the API, or looked up from the request); the compose overlay and the quick start. Then the benchmark that decides whether the Foundry keeps its mounts.
-4. Quorum queues with dead-lettering, coordinated with the API.
+4. Quorum queues with dead-lettering, coordinated with the API: the worker's definitions and `QUEUE_DECLARE=passive` are implemented; each deployment cuts over when its broker loads the definitions.
 5. Extract the shared core when the post-processing workers move over.
 
 ## Open questions

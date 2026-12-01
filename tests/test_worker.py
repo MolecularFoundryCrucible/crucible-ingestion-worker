@@ -9,7 +9,8 @@ from crucible_ingestion_worker.config import load_config
 
 class FakeChannel:
     def __init__(self):
-        self.published, self.acked, self.declared, self.nacked = [], [], [], []
+        self.published, self.acked, self.declared, self.nacked, self.rejected = [], [], [], [], []
+        self.missing = set()
 
     def basic_publish(self, exchange, routing_key, body):
         self.published.append((routing_key, json.loads(body)))
@@ -20,8 +21,14 @@ class FakeChannel:
     def basic_nack(self, delivery_tag, requeue):
         self.nacked.append((delivery_tag, requeue))
 
-    def queue_declare(self, queue):
-        self.declared.append(queue)
+    def basic_reject(self, delivery_tag, requeue):
+        self.rejected.append((delivery_tag, requeue))
+
+    def queue_declare(self, queue, passive=False):
+        if queue in self.missing:
+            import pika
+            raise pika.exceptions.ChannelClosedByBroker(404, f"NOT_FOUND - no queue '{queue}'")
+        self.declared.append((queue, passive) if passive else queue)
 
 
 class FakeIngestions:
@@ -144,6 +151,17 @@ def test_parser_error_marks_failed_and_requeues(tmp_path, monkeypatch):
     assert ch.acked == [7]
 
 
+def test_with_passive_queues_a_failed_job_is_rejected_for_the_broker_to_dead_letter(tmp_path, monkeypatch):
+    (tmp_path / "MF1" / "_files").mkdir(parents=True)
+    (tmp_path / "MF1" / "_files" / "abc").write_text("data")
+    handler, client, _ = make_handler(tmp_path, monkeypatch, QUEUE_DECLARE="passive")
+    monkeypatch.setattr(worker, "data_ingestion", lambda **k: (_ for _ in ()).throw(ValueError("bad file")))
+    ch = FakeChannel()
+    handler(ch, Method(), None, body()[1])
+    assert statuses(client) == ["started", "failed"]
+    assert ch.rejected == [(7, False)] and ch.published == [] and ch.acked == []
+
+
 def test_dataset_not_yet_visible_is_retried(tmp_path, monkeypatch):
     (tmp_path / "MF1" / "_files").mkdir(parents=True)
     (tmp_path / "MF1" / "_files" / "abc").write_text("data")
@@ -193,6 +211,31 @@ def test_connect_declares_work_failed_and_not_supported_queues(monkeypatch, tmp_
     assert ch.declared == ["ingestion-main-small", "ingestion-main-small-failed", "not-supported"]
     assert connection.params.credentials.username == "admin"
     assert connection.params.virtual_host == "/"
+
+
+def test_passive_connect_checks_only_the_work_queue_and_stops_when_it_is_missing(monkeypatch):
+    import pika
+
+    ch = FakeChannel()
+
+    class FakeConnection:
+        def __init__(self, params):
+            self.closed = False
+
+        def channel(self):
+            return ch
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(pika, "BlockingConnection", FakeConnection)
+    cfg = load_config({"CRUCIBLE_API_URL": "u", "CRUCIBLE_API_KEY": "k", "RABBITMQ_HOST": "h", "RABBITMQ_PASSWORD": "pw",
+                       "QUEUE": "crucible.ingestion.small", "QUEUE_DECLARE": "passive"})
+    worker.connect(cfg)
+    assert ch.declared == [("crucible.ingestion.small", True)]
+    ch.missing.add("crucible.ingestion.small")
+    with pytest.raises(worker.QueueMissing, match="crucible.ingestion.small does not exist"):
+        worker.connect(cfg)
 
 
 DIRECT = {"STORAGE_MOUNTS": "", "STORAGE_BACKEND": "s3", "STORAGE_BUCKETS": "crucible-files"}
