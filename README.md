@@ -74,7 +74,9 @@ rabbitmqctl set_policy --apply-to queues ingestion '^crucible\.ingestion\.(small
     "dead-letter-strategy": "at-least-once", "overflow": "reject-publish"}'
 ```
 
-Keep the delivery limit explicit and above 30, the times a worker may return a job meant for another worker (RabbitMQ 4 defaults it to 20), and set `consumer_timeout` longer than the slowest job, since a job is acknowledged only when it ends.
+Set the delivery limit explicitly, since RabbitMQ 4 defaults it to 20. It counts deliveries that end without an acknowledgement, such as a worker crashing on a message, so a message that keeps killing workers is dead-lettered; on RabbitMQ 4.4 the worker's own returns of a job meant for another worker (at most 30 per worker) do not count. Set `consumer_timeout` longer than the slowest job, since a job is acknowledged only when it ends.
+
+A passive check of a missing queue fails with 404, or with 403 when the user has no configure permission, as a least-privilege worker user should not; the worker reports both as a missing or unreadable queue.
 
 With `QUEUE_DECLARE=declare`, the default for brokers that predate these definitions, the worker declares `QUEUE`, `FAILED_QUEUE` and `NOT_SUPPORTED_QUEUE` as transient queues and copies failed jobs itself.
 

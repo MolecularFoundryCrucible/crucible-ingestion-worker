@@ -234,7 +234,7 @@ def test_passive_connect_checks_only_the_work_queue_and_stops_when_it_is_missing
     worker.connect(cfg)
     assert ch.declared == [("crucible.ingestion.small", True)]
     ch.missing.add("crucible.ingestion.small")
-    with pytest.raises(worker.QueueMissing, match="crucible.ingestion.small does not exist"):
+    with pytest.raises(worker.QueueMissing, match="crucible.ingestion.small is missing"):
         worker.connect(cfg)
 
 

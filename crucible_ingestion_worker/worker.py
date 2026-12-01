@@ -279,8 +279,10 @@ def connect(config: Config):
             channel.queue_declare(queue=config.queue, passive=True)
         except pika.exceptions.ChannelClosedByBroker as err:
             connection.close()
-            raise QueueMissing(f"Queue {config.queue} does not exist on the broker ({err.reply_text}); "
-                               f"load the definitions that declare it, or set QUEUE_DECLARE=declare") from None
+            # A user without configure permission gets 403, not 404, for a queue that does not exist.
+            raise QueueMissing(f"Queue {config.queue} is missing, or {config.rabbitmq_user} may not read it "
+                               f"({err.reply_code} {err.reply_text}); load the definitions that declare it "
+                               f"and grant read on it, or set QUEUE_DECLARE=declare") from None
         return connection, channel
     for queue in (config.queue, config.failed_queue, config.not_supported_queue):
         if queue:
