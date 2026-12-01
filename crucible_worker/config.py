@@ -36,6 +36,7 @@ def _read_secret_manager(version_path: str) -> str:
 
 @dataclass(frozen=True)
 class Config:
+    worker_kind: str
     api_url: str
     api_key: str = field(repr=False)
     rabbitmq_host: str
@@ -110,6 +111,9 @@ def _storage_buckets(env: Mapping[str, str], backend: str) -> frozenset:
 
 
 def load_config(env: Mapping[str, str] = os.environ) -> Config:
+    worker_kind = _required(env, "WORKER_KIND")
+    if worker_kind not in ("ingestion", "postprocessing"):
+        raise ConfigError(f"WORKER_KIND must be 'ingestion' or 'postprocessing', got {worker_kind!r}")
     queue = _required(env, "QUEUE")
     queue_declare = env.get("QUEUE_DECLARE") or "declare"
     if queue_declare not in ("declare", "passive"):
@@ -125,6 +129,7 @@ def load_config(env: Mapping[str, str] = os.environ) -> Config:
     if (s3_key_id is None) != (s3_secret is None):
         raise ConfigError("Give S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY together, or neither to use the platform's credentials")
     return Config(
+        worker_kind=worker_kind,
         api_url=_required(env, "CRUCIBLE_API_URL"),
         api_key=read_secret("CRUCIBLE_API_KEY", env),
         rabbitmq_host=_required(env, "RABBITMQ_HOST"),

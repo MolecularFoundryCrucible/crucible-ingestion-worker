@@ -2,10 +2,10 @@ import logging
 
 import requests
 
-from crucible_ingestion_worker.config import load_config
-from crucible_ingestion_worker.registration import DEFAULT_HEARTBEAT, Registration
+from crucible_worker.config import load_config
+from crucible_worker.registration import DEFAULT_HEARTBEAT, Registration
 
-CONFIG = load_config({"CRUCIBLE_API_URL": "https://crucible.example/api/v4/", "CRUCIBLE_API_KEY": "k",
+CONFIG = load_config({"WORKER_KIND": "ingestion", "CRUCIBLE_API_URL": "https://crucible.example/api/v4/", "CRUCIBLE_API_KEY": "k",
                       "RABBITMQ_HOST": "h", "RABBITMQ_PASSWORD": "pw", "QUEUE": "q"})
 BODY = {"kind": "ingestion", "capabilities": [{"name": "AFMIngestor"}], "buckets": ["b"],
         "worker_version": "1", "package_version": "2"}
@@ -66,7 +66,7 @@ def test_stop_deregisters():
 
 
 def test_deregistration_is_retried_then_reported(caplog, monkeypatch):
-    monkeypatch.setattr("crucible_ingestion_worker.registration.time.sleep", lambda s: None)
+    monkeypatch.setattr("crucible_worker.registration.time.sleep", lambda s: None)
     session = Session(Response(502), requests.exceptions.ConnectionError("down"), Response(503))
     registration = Registration(CONFIG, BODY, worker_id="pod-1", session=session)
     with caplog.at_level(logging.WARNING):

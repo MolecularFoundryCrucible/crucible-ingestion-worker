@@ -3,8 +3,8 @@ import json
 import pytest
 import requests
 
-from crucible_ingestion_worker import worker
-from crucible_ingestion_worker.config import load_config
+from crucible_worker import ingestion, runtime
+from crucible_worker.config import load_config
 
 
 class FakeChannel:
@@ -55,17 +55,17 @@ class Method:
 
 
 def make_handler(tmp_path, monkeypatch, **env):
-    monkeypatch.setattr(worker, "get_ingestion_githash", lambda: None)
-    monkeypatch.setattr(worker, "version", lambda name: "0.2.0")
+    monkeypatch.setattr(ingestion, "get_ingestion_githash", lambda: None)
+    monkeypatch.setattr(ingestion, "version", lambda name: "0.2.0")
     base = {
-        "CRUCIBLE_API_URL": "https://crucible.example/api/v3", "CRUCIBLE_API_KEY": "k",
+        "WORKER_KIND": "ingestion", "CRUCIBLE_API_URL": "https://crucible.example/api/v3", "CRUCIBLE_API_KEY": "k",
         "RABBITMQ_HOST": "rabbit", "RABBITMQ_PASSWORD": "pw", "QUEUE": "ingestion-main-small",
         "STORAGE_MOUNTS": json.dumps({"mf-storage-prod": str(tmp_path)}),
     }
     base.update(env)
     client = FakeClient()
     sleeps = []
-    return worker.JobHandler(load_config(base), client, sleep=sleeps.append), client, sleeps
+    return ingestion.Handler(load_config(base), client, sleep=sleeps.append), client, sleeps
 
 
 def body(**fields):
@@ -109,7 +109,7 @@ def test_successful_ingestion(tmp_path, monkeypatch):
         seen.update(kwargs)
         return {"unique_id": "MF1"}, "SomeIngestor", True
 
-    monkeypatch.setattr(worker, "data_ingestion", fake_ingestion)
+    monkeypatch.setattr(ingestion, "data_ingestion", fake_ingestion)
     ch = FakeChannel()
     _, raw = body()
     handler(ch, Method(), None, raw)
@@ -125,7 +125,7 @@ def test_unsupported_file(tmp_path, monkeypatch, queue_env, expected):
     (tmp_path / "MF1" / "_files").mkdir(parents=True)
     (tmp_path / "MF1" / "_files" / "abc").write_text("data")
     handler, client, _ = make_handler(tmp_path, monkeypatch, **queue_env)
-    monkeypatch.setattr(worker, "data_ingestion", lambda **k: (None, None, False))
+    monkeypatch.setattr(ingestion, "data_ingestion", lambda **k: (None, None, False))
     ch = FakeChannel()
     _, raw = body()
     handler(ch, Method(), None, raw)
@@ -142,7 +142,7 @@ def test_parser_error_marks_failed_and_requeues(tmp_path, monkeypatch):
     def boom(**k):
         raise ValueError("bad file")
 
-    monkeypatch.setattr(worker, "data_ingestion", boom)
+    monkeypatch.setattr(ingestion, "data_ingestion", boom)
     ch = FakeChannel()
     msg, raw = body()
     handler(ch, Method(), None, raw)
@@ -155,7 +155,7 @@ def test_with_passive_queues_a_failed_job_is_rejected_for_the_broker_to_dead_let
     (tmp_path / "MF1" / "_files").mkdir(parents=True)
     (tmp_path / "MF1" / "_files" / "abc").write_text("data")
     handler, client, _ = make_handler(tmp_path, monkeypatch, QUEUE_DECLARE="passive")
-    monkeypatch.setattr(worker, "data_ingestion", lambda **k: (_ for _ in ()).throw(ValueError("bad file")))
+    monkeypatch.setattr(ingestion, "data_ingestion", lambda **k: (_ for _ in ()).throw(ValueError("bad file")))
     ch = FakeChannel()
     handler(ch, Method(), None, body()[1])
     assert statuses(client) == ["started", "failed"]
@@ -176,7 +176,7 @@ def test_dataset_not_yet_visible_is_retried(tmp_path, monkeypatch):
             raise requests.exceptions.HTTPError(response=response)
         return {"unique_id": "MF1"}, "SomeIngestor", True
 
-    monkeypatch.setattr(worker, "data_ingestion", flaky)
+    monkeypatch.setattr(ingestion, "data_ingestion", flaky)
     ch = FakeChannel()
     _, raw = body()
     handler(ch, Method(), None, raw)
@@ -185,11 +185,11 @@ def test_dataset_not_yet_visible_is_retried(tmp_path, monkeypatch):
 
 
 def test_ingestion_version_prefers_git_commit(monkeypatch):
-    monkeypatch.setattr(worker, "get_ingestion_githash", lambda: "abc123")
-    assert worker.ingestion_version() == "abc123"
-    monkeypatch.setattr(worker, "get_ingestion_githash", lambda: None)
-    monkeypatch.setattr(worker, "version", lambda name: "0.2.0")
-    assert worker.ingestion_version() == "0.2.0"
+    monkeypatch.setattr(ingestion, "get_ingestion_githash", lambda: "abc123")
+    assert ingestion.ingestion_version() == "abc123"
+    monkeypatch.setattr(ingestion, "get_ingestion_githash", lambda: None)
+    monkeypatch.setattr(ingestion, "version", lambda name: "0.2.0")
+    assert ingestion.ingestion_version() == "0.2.0"
 
 
 def test_connect_declares_work_failed_and_not_supported_queues(monkeypatch, tmp_path):
@@ -205,9 +205,9 @@ def test_connect_declares_work_failed_and_not_supported_queues(monkeypatch, tmp_
             return ch
 
     monkeypatch.setattr(pika, "BlockingConnection", FakeConnection)
-    cfg = load_config({"CRUCIBLE_API_URL": "u", "CRUCIBLE_API_KEY": "k", "RABBITMQ_HOST": "h",
+    cfg = load_config({"WORKER_KIND": "ingestion", "CRUCIBLE_API_URL": "u", "CRUCIBLE_API_KEY": "k", "RABBITMQ_HOST": "h",
                        "RABBITMQ_USER": "admin", "RABBITMQ_PASSWORD": "pw", "QUEUE": "ingestion-main-small"})
-    connection, _ = worker.connect(cfg)
+    connection, _ = runtime.connect(cfg)
     assert ch.declared == ["ingestion-main-small", "ingestion-main-small-failed", "not-supported"]
     assert connection.params.credentials.username == "admin"
     assert connection.params.virtual_host == "/"
@@ -229,13 +229,13 @@ def test_passive_connect_checks_only_the_work_queue_and_stops_when_it_is_missing
             self.closed = True
 
     monkeypatch.setattr(pika, "BlockingConnection", FakeConnection)
-    cfg = load_config({"CRUCIBLE_API_URL": "u", "CRUCIBLE_API_KEY": "k", "RABBITMQ_HOST": "h", "RABBITMQ_PASSWORD": "pw",
+    cfg = load_config({"WORKER_KIND": "ingestion", "CRUCIBLE_API_URL": "u", "CRUCIBLE_API_KEY": "k", "RABBITMQ_HOST": "h", "RABBITMQ_PASSWORD": "pw",
                        "QUEUE": "crucible.ingestion.small", "QUEUE_DECLARE": "passive"})
-    worker.connect(cfg)
+    runtime.connect(cfg)
     assert ch.declared == [("crucible.ingestion.small", True)]
     ch.missing.add("crucible.ingestion.small")
-    with pytest.raises(worker.QueueMissing, match="crucible.ingestion.small is missing"):
-        worker.connect(cfg)
+    with pytest.raises(runtime.QueueMissing, match="crucible.ingestion.small is missing"):
+        runtime.connect(cfg)
 
 
 DIRECT = {"STORAGE_MOUNTS": "", "STORAGE_BACKEND": "s3", "STORAGE_BUCKETS": "crucible-files"}
@@ -245,7 +245,7 @@ def direct_handler(tmp_path, monkeypatch, **objects):
     import obstore
     from obstore.store import MemoryStore
 
-    from crucible_ingestion_worker.storage import ObjectStorage
+    from crucible_worker.storage import ObjectStorage
 
     store = MemoryStore()
     for key, data in objects.items():
@@ -264,7 +264,7 @@ def test_direct_read_downloads_under_the_original_name_and_cleans_up(tmp_path, m
         seen["path"], seen["content"] = path, open(path, "rb").read()
         return {"unique_id": "MF1"}, "SomeIngestor", True
 
-    monkeypatch.setattr(worker, "data_ingestion", fake_ingestion)
+    monkeypatch.setattr(ingestion, "data_ingestion", fake_ingestion)
     ch = FakeChannel()
     _, raw = body(filename="crucible-files/MF1/_files/abc")
     handler(ch, Method(), None, raw)
@@ -281,7 +281,7 @@ def test_direct_read_cleans_up_when_the_parser_fails(tmp_path, monkeypatch):
     def boom(**k):
         raise ValueError("bad file")
 
-    monkeypatch.setattr(worker, "data_ingestion", boom)
+    monkeypatch.setattr(ingestion, "data_ingestion", boom)
     ch = FakeChannel()
     _, raw = body(filename="crucible-files/MF1/_files/abc")
     handler(ch, Method(), None, raw)
@@ -333,7 +333,7 @@ def test_a_mount_wins_over_direct_reads(tmp_path, monkeypatch):
 
     handler.storage.exists = handler.storage.download = no_direct
     seen = {}
-    monkeypatch.setattr(worker, "data_ingestion", lambda **k: (seen.update(k), ({"unique_id": "MF1"}, "I", True))[1])
+    monkeypatch.setattr(ingestion, "data_ingestion", lambda **k: (seen.update(k), ({"unique_id": "MF1"}, "I", True))[1])
     handler(FakeChannel(), Method(), None, body()[1])
     assert seen["dataset_to_process"] == f"{tmp_path}/MF1/_files/abc"
     assert statuses(client) == ["started", "complete"]
@@ -346,7 +346,7 @@ def test_a_completed_request_is_not_run_again(tmp_path, monkeypatch):
     def must_not_run(**k):
         raise AssertionError("a completed request must not be parsed again")
 
-    monkeypatch.setattr(worker, "data_ingestion", must_not_run)
+    monkeypatch.setattr(ingestion, "data_ingestion", must_not_run)
     ch = FakeChannel()
     handler(ch, Method(), None, body()[1])
     assert client.ingestions.calls == []
@@ -359,7 +359,7 @@ def test_other_statuses_run_again(tmp_path, monkeypatch, status):
     (tmp_path / "MF1" / "_files" / "abc").write_text("data")
     handler, client, _ = make_handler(tmp_path, monkeypatch)
     client.ingestions.status = status
-    monkeypatch.setattr(worker, "data_ingestion", lambda **k: ({"unique_id": "MF1"}, "I", True))
+    monkeypatch.setattr(ingestion, "data_ingestion", lambda **k: ({"unique_id": "MF1"}, "I", True))
     handler(FakeChannel(), Method(), None, body()[1])
     assert statuses(client) == ["started", "complete"]
 
@@ -369,7 +369,7 @@ def test_status_lookup_failure_does_not_block_the_job(tmp_path, monkeypatch):
     (tmp_path / "MF1" / "_files" / "abc").write_text("data")
     handler, client, _ = make_handler(tmp_path, monkeypatch)
     client.ingestions.status = requests.exceptions.ConnectionError("api down")
-    monkeypatch.setattr(worker, "data_ingestion", lambda **k: ({"unique_id": "MF1"}, "I", True))
+    monkeypatch.setattr(ingestion, "data_ingestion", lambda **k: ({"unique_id": "MF1"}, "I", True))
     handler(FakeChannel(), Method(), None, body()[1])
     assert statuses(client) == ["started", "complete"]
 
@@ -377,11 +377,11 @@ def test_status_lookup_failure_does_not_block_the_job(tmp_path, monkeypatch):
 def test_an_ingestor_only_another_live_worker_has_is_requeued_after_a_delay(tmp_path, monkeypatch):
     handler, client, sleeps = make_handler(tmp_path, monkeypatch)
     handler.live_ingestors = lambda: ["NewerIngestor"]
-    monkeypatch.setattr(worker, "data_ingestion", lambda **k: pytest.fail("must not run here"))
+    monkeypatch.setattr(ingestion, "data_ingestion", lambda **k: pytest.fail("must not run here"))
     ch = FakeChannel()
     handler(ch, Method(), None, body(ingestion_class="NewerIngestor")[1])
     assert ch.nacked == [(7, True)] and ch.acked == []
-    assert sleeps == [worker.REQUEUE_DELAY]
+    assert sleeps == [ingestion.REQUEUE_DELAY]
     assert client.ingestions.calls == []
 
 
@@ -390,11 +390,11 @@ def test_a_job_no_other_worker_takes_runs_here_after_the_requeue_limit(tmp_path,
     (tmp_path / "MF1" / "_files" / "abc").write_text("data")
     handler, client, _ = make_handler(tmp_path, monkeypatch)
     handler.live_ingestors = lambda: ["NewerIngestor"]
-    monkeypatch.setattr(worker, "data_ingestion", lambda **k: (None, None, False))
+    monkeypatch.setattr(ingestion, "data_ingestion", lambda **k: (None, None, False))
     ch = FakeChannel()
-    for _ in range(worker.MAX_REQUEUES + 1):
+    for _ in range(ingestion.MAX_REQUEUES + 1):
         handler(ch, Method(), None, body(ingestion_class="NewerIngestor")[1])
-    assert len(ch.nacked) == worker.MAX_REQUEUES
+    assert len(ch.nacked) == ingestion.MAX_REQUEUES
     assert statuses(client) == ["started", "not supported"]
 
 
@@ -408,7 +408,7 @@ def test_an_ingestor_no_live_worker_offers_runs_here_as_before(tmp_path, monkeyp
     (tmp_path / "MF1" / "_files" / "abc").write_text("data")
     handler, client, _ = make_handler(tmp_path, monkeypatch)
     handler.live_ingestors = live
-    monkeypatch.setattr(worker, "data_ingestion", lambda **k: (None, None, False))
+    monkeypatch.setattr(ingestion, "data_ingestion", lambda **k: (None, None, False))
     ch = FakeChannel()
     handler(ch, Method(), None, body(ingestion_class="UnknownIngestor")[1])
     assert ch.nacked == []

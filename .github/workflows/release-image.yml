@@ -19,7 +19,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ghcr.io/molecularfoundrycrucible/crucible-ingestion-worker
   PUBLISH: ${{ github.ref_type == 'tag' }}
 
 jobs:
@@ -28,11 +27,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-      - run: uv run --locked pytest -q
+      - run: uv run --locked --all-extras pytest -q
 
   build:
     needs: test
     runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        kind: [ingestion, postprocessing]
+    env:
+      KIND: ${{ matrix.kind }}
+      IMAGE: ghcr.io/molecularfoundrycrucible/crucible-worker-${{ matrix.kind }}
     permissions:
       contents: read
       packages: write
@@ -57,8 +62,9 @@ jobs:
           else
             version="$declared"
           fi
-          locked="$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("uv.lock", "rb"))["package"] if p["name"] == "crucible-ingestion"))')"
-          ingestion="${SPEC:-$locked}"
+          [ "$KIND" = ingestion ] || SPEC=""
+          locked="$(python3 -c 'import sys, tomllib; print(next(p["version"] for p in tomllib.load(open("uv.lock", "rb"))["package"] if p["name"] == sys.argv[1]))' "crucible-$KIND")"
+          package="${SPEC:-$locked}"
           if [ "$PUBLISH" = true ]; then
             tags=(--tag "$IMAGE:$version")
             if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then tags+=(--tag "$IMAGE:${version%.*}"); fi
@@ -70,20 +76,21 @@ jobs:
           docker buildx create --use --driver docker-container
           docker buildx build . \
             --platform linux/amd64 \
+            --target "$KIND" \
             --build-arg "CRUCIBLE_INGESTION_SPEC=$SPEC" \
             "${tags[@]}" \
-            --label "org.opencontainers.image.title=Crucible ingestion worker" \
-            --label "org.opencontainers.image.description=Runs crucible-ingestion parsers on jobs queued by a Crucible API" \
+            --label "org.opencontainers.image.title=Crucible $KIND worker" \
+            --label "org.opencontainers.image.description=Runs crucible-$KIND on jobs queued by a Crucible API" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.version=$version" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --label "gov.lbl.crucible.ingestion.version=$ingestion" \
+            --label "gov.lbl.crucible.$KIND.version=$package" \
             --provenance=mode=max \
             --sbom=true \
             --metadata-file metadata.json \
             --output "$output"
           if [ "$PUBLISH" = true ]; then
             digest="$(jq -r '."containerimage.digest"' metadata.json)"
-            echo "Published $IMAGE:$version@$digest (crucible-ingestion $ingestion)" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Published $IMAGE:$version@$digest (crucible-$KIND $package)" | tee -a "$GITHUB_STEP_SUMMARY"
           fi

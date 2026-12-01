@@ -1,10 +1,10 @@
-# crucible-ingestion-worker: design
+# crucible-worker: design
 
 Status: accepted, 2026-11-13. Migration steps 1 and 2 and the direct reads of step 3 are released; the rest is planned (see Migration). The [README](../README.md) documents current behavior and settings; this page records the design and why.
 
 ## Purpose
 
-The ingestion worker is the Crucible component that turns uploaded files into dataset metadata. The Crucible API queues an ingestion job on RabbitMQ; the worker takes it, reads the file, runs the matching parser from the `crucible-ingestion` library, writes the result to the dataset through the API, and reports the job's status back to the API.
+The worker is the Crucible component that runs the jobs the API queues on RabbitMQ. An ingestion job turns an uploaded file into dataset metadata: the worker reads the file, runs the matching parser from the `crucible-ingestion` library, writes the result to the dataset through the API, and reports the job's status. A postprocessing job runs a pipeline from the `crucible-postprocessing` library on a dataset and reports the run's status. Both kinds run on one runtime; each image bundles one library.
 
 It must be a generic, versioned component of a Crucible deployment, like the API and the Hub: anyone can run it next to their own Crucible, on any storage the API supports (S3-compatible stores such as SeaweedFS, or Google Cloud Storage), on a single Docker host or on Kubernetes. Site-specific configuration (the Molecular Foundry's included) lives in each site's deployment, never in this repository.
 
@@ -18,7 +18,7 @@ It must be a generic, versioned component of a Crucible deployment, like the API
 
 ## Non-goals
 
-- A shared library for all workers. The worker is structured so its plumbing can be extracted later (see Multiple workers); extracting it now would be speculative.
+- A shared runtime library. The runtime lives only in this repository; libraries such as crucible-ingestion and crucible-postprocessing provide the work and never touch the broker (see Multiple workers).
 - A Helm chart. The image, a Docker Compose overlay and an example Kubernetes manifest are enough to start.
 - Owning the job contract, the queue topology or RabbitMQ itself. The API produces the jobs and owns their contract; RabbitMQ is third-party infrastructure.
 
@@ -37,7 +37,7 @@ The current code (about 330 lines) works for the Foundry but is tied to it:
 
 ```
             publishes jobs                    consumes jobs
-Crucible API ------------> RabbitMQ <------------------- crucible-ingestion-worker
+Crucible API ------------> RabbitMQ <------------------- crucible-worker           
      ^                    (third party)                     |   |
      |  status updates, dataset metadata, download links    |   |  reads files
      +------------------------------------------------------+   v
@@ -125,7 +125,7 @@ Nothing in the code names a Foundry bucket, secret or host. The password is a se
 - A default build installs the library version locked in `uv.lock`, from PyPI, so a tag is reproducible. The build argument `CRUCIBLE_INGESTION_SPEC` overrides it for custom builds (a pre-release, `git+...@main`, a fork); production runs default builds.
 - The library is pinned to an exact PyPI release in `pyproject.toml` and `uv.lock`.
 - Pinned `uv` version, a `.dockerignore`, and a non-root user.
-- Published to `ghcr.io/molecularfoundrycrucible/crucible-ingestion-worker` by GitHub Actions on release tags, as `X.Y.Z` and `X.Y`; there is no `:latest`, and deployments pin a digest.
+- Published to `ghcr.io/molecularfoundrycrucible/crucible-worker-ingestion` and `crucible-worker-postprocessing` by GitHub Actions on release tags (before 0.7.0, `crucible-ingestion-worker`), as `X.Y.Z` and `X.Y`; there is no `:latest`, and deployments pin a digest.
 - Library updates are reviewed version bumps (Dependabot's `uv` support, with `uv lock --check` in CI); the automatic re-pin-and-redeploy chain is removed.
 
 ## Operations
@@ -149,7 +149,9 @@ The worker registers the ingestors it bundles with the API (`PUT /workers/{hostn
 
 ## Multiple workers
 
-The post-processing workers (rga-analysis, mosaic-stitch, insitu-aggregation, carrier-segmentation) follow the same pattern against the API's pipelines contract. The worker keeps that boundary visible in its layout: a generic core (configuration, connection, consume loop, acknowledgements, status reporting, file access, health, shutdown) and an ingestion handler. When the second worker is rewritten, the core moves to a small shared package, building on the helpers already in `crucible-rabbit-mq/crucible_utils`.
+The postprocessing pipelines (rga-analysis, mosaic-stitch, insitu-aggregation, carrier-segmentation) follow the same pattern against the API's pipelines contract, so they run on the same runtime rather than a shared package. The layout keeps the boundary visible: a generic core in `runtime.py` (connection, passive declare, consume loop, acknowledgement after the work, dead-lettering, health, shutdown, registration) with `storage.py`, and one handler per kind, `ingestion.py` and `postprocessing.py`, chosen by `WORKER_KIND`. Each image installs only its handler's library as an extra.
+
+The postprocessing library exposes `capabilities()` (the installed pipelines, named as in the API's `GET /pipelines`), `get_pipeline(name)` and a `RunContext` that the worker fills with the run, its parameters, an API client, a scratch directory and `local_file(file_name)`, which resolves a dataset file through the worker's storage access. A pipeline raises to fail and must be safe to run twice for one run, since a message can be redelivered while its run is still open.
 
 ## Changes outside this repository
 
@@ -165,7 +167,7 @@ Each step keeps production working; production is on API 3.3.1 and mounted acces
 2. Done: generic configuration with the Foundry's current values supplied by its deployment, reading through the existing mounts; same queues and message format. Heartbeat-safe threading and `prefetch_count=1`. First release to ghcr; the Foundry deploys it from `mf-crucible-deploy`.
 3. Direct reads from GCS and S3 in the worker (released in 0.3.0). The ingestor input interface in crucible-ingestion; signed-link references in the worker (with `file_mfid` from the API, or looked up from the request); the compose overlay and the quick start. Then the benchmark that decides whether the Foundry keeps its mounts.
 4. Quorum queues with dead-lettering, coordinated with the API: the worker's definitions and `QUEUE_DECLARE=passive` are implemented; each deployment cuts over when its broker loads the definitions.
-5. Extract the shared core when the post-processing workers move over.
+5. Done in 0.7.0: one runtime for ingestion and postprocessing, published as two images, with the repository renamed to crucible-worker.
 
 ## Open questions
 

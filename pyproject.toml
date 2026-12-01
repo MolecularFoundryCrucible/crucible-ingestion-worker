@@ -1,27 +1,30 @@
 [project]
-name = "crucible-ingestion-worker"
+name = "crucible-worker"
 version = "0.6.0"
 
-description = "Crucible ingestion worker: runs crucible-ingestion parsers on jobs queued by a Crucible API"
+description = "Crucible worker: runs ingestion and postprocessing jobs queued by a Crucible API"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "crucible-ingestion==0.3.6",
     "google-cloud-secret-manager>=2.27.0",
+    "nano-crucible>=4.0.1",
     "obstore>=0.12.1",
     "pika>=1.3.2",
 ]
 
+[project.optional-dependencies]
+ingestion = ["crucible-ingestion==0.3.6"]
+
 [project.urls]
-Repository = "https://github.com/MolecularFoundryCrucible/crucible-ingestion-worker"
-Changelog = "https://github.com/MolecularFoundryCrucible/crucible-ingestion-worker/blob/main/CHANGELOG.md"
+Repository = "https://github.com/MolecularFoundryCrucible/crucible-worker"
+Changelog = "https://github.com/MolecularFoundryCrucible/crucible-worker/blob/main/CHANGELOG.md"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["crucible_ingestion_worker"]
+packages = ["crucible_worker"]
 
 [dependency-groups]
 dev = [

@@ -2,11 +2,11 @@ import json
 import threading
 import time
 
-from crucible_ingestion_worker import worker
-from crucible_ingestion_worker.config import load_config
+from crucible_worker import ingestion, runtime
+from crucible_worker.config import load_config
 
 BASE = {
-    "CRUCIBLE_API_URL": "u", "CRUCIBLE_API_KEY": "k", "RABBITMQ_HOST": "h", "RABBITMQ_PASSWORD": "pw",
+    "WORKER_KIND": "ingestion", "CRUCIBLE_API_URL": "u", "CRUCIBLE_API_KEY": "k", "RABBITMQ_HOST": "h", "RABBITMQ_PASSWORD": "pw",
     "QUEUE": "ingestion-main-small",
 }
 
@@ -68,12 +68,12 @@ class Method:
 def consumer_with(handler, **env):
     config = load_config(dict(BASE, **env))
     connection, channel = FakeConnection(), Recorder()
-    return worker.Consumer(connection, channel, handler, config), connection, channel
+    return runtime.Consumer(connection, channel, handler, config), connection, channel
 
 
 def test_thread_safe_channel_defers_and_keeps_order():
     connection, channel = FakeConnection(), Recorder()
-    proxy = worker.ThreadSafeChannel(connection, channel)
+    proxy = runtime.ThreadSafeChannel(connection, channel)
     proxy.basic_publish(exchange="", routing_key="q-failed", body="m")
     proxy.basic_ack(delivery_tag=9)
     assert channel.calls == [], "nothing runs until the connection thread processes events"
@@ -109,8 +109,8 @@ def test_unhandled_error_moves_message_to_failed_queue():
 
 
 def test_unparseable_message_is_moved_to_failed_queue(tmp_path, monkeypatch):
-    monkeypatch.setattr(worker, "get_ingestion_githash", lambda: "abc")
-    handler = worker.JobHandler(load_config(BASE), client=None)
+    monkeypatch.setattr(ingestion, "get_ingestion_githash", lambda: "abc")
+    handler = ingestion.Handler(load_config(BASE), client=None)
     channel = Recorder()
     handler(channel, Method(), None, b"\xff not json")
     assert channel.calls == [("publish", "ingestion-main-small-failed", b"\xff not json"), ("ack", 3)]

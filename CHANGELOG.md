@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Breaking changes
+
+- Renamed to crucible-worker. The ingestion image is now `ghcr.io/molecularfoundrycrucible/crucible-worker-ingestion` and its RabbitMQ definitions `50-crucible-worker-ingestion.json`.
+- `WORKER_KIND` (`ingestion` or `postprocessing`) is required; each image sets it.
+
+### Added
+
+- Postprocessing: `WORKER_KIND=postprocessing` runs crucible-postprocessing pipelines and reports each run to the API. Published as `ghcr.io/molecularfoundrycrucible/crucible-worker-postprocessing`, with its quorum queues, dead-letter queues and dead-letter exchange in `50-crucible-worker-postprocessing.json`.
+
 ## [0.6.0] - 2026-12-01
 
 Quorum queues from broker definitions with dead-lettering, and sturdier deregistration. crucible-ingestion 0.3.6.

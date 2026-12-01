@@ -1,0 +1,25 @@
+{
+  "exchanges": [
+    {"name": "crucible.postprocessing.dlx", "vhost": "/", "type": "direct", "durable": true, "auto_delete": false, "internal": false, "arguments": {}}
+  ],
+  "queues": [
+    {"name": "crucible.postprocessing.carrier-segmentation", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum"}},
+    {"name": "crucible.postprocessing.insitu-aggregation", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum"}},
+    {"name": "crucible.postprocessing.rga-analysis", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum"}},
+    {"name": "crucible.postprocessing.mosaic-stitch", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum"}},
+    {"name": "crucible.postprocessing.carrier-segmentation.failed", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum"}},
+    {"name": "crucible.postprocessing.insitu-aggregation.failed", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum"}},
+    {"name": "crucible.postprocessing.rga-analysis.failed", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum"}},
+    {"name": "crucible.postprocessing.mosaic-stitch.failed", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum"}}
+  ],
+  "bindings": [
+    {"source": "crucible.postprocessing", "vhost": "/", "destination": "crucible.postprocessing.carrier-segmentation", "destination_type": "queue", "routing_key": "carrier-segmentation", "arguments": {}},
+    {"source": "crucible.postprocessing", "vhost": "/", "destination": "crucible.postprocessing.insitu-aggregation", "destination_type": "queue", "routing_key": "insitu-aggregation", "arguments": {}},
+    {"source": "crucible.postprocessing", "vhost": "/", "destination": "crucible.postprocessing.rga-analysis", "destination_type": "queue", "routing_key": "rga-analysis", "arguments": {}},
+    {"source": "crucible.postprocessing", "vhost": "/", "destination": "crucible.postprocessing.mosaic-stitch", "destination_type": "queue", "routing_key": "mosaic-stitch", "arguments": {}},
+    {"source": "crucible.postprocessing.dlx", "vhost": "/", "destination": "crucible.postprocessing.carrier-segmentation.failed", "destination_type": "queue", "routing_key": "carrier-segmentation", "arguments": {}},
+    {"source": "crucible.postprocessing.dlx", "vhost": "/", "destination": "crucible.postprocessing.insitu-aggregation.failed", "destination_type": "queue", "routing_key": "insitu-aggregation", "arguments": {}},
+    {"source": "crucible.postprocessing.dlx", "vhost": "/", "destination": "crucible.postprocessing.rga-analysis.failed", "destination_type": "queue", "routing_key": "rga-analysis", "arguments": {}},
+    {"source": "crucible.postprocessing.dlx", "vhost": "/", "destination": "crucible.postprocessing.mosaic-stitch.failed", "destination_type": "queue", "routing_key": "mosaic-stitch", "arguments": {}}
+  ]
+}

@@ -1,7 +1,7 @@
 import pytest
 
-from crucible_ingestion_worker import storage
-from crucible_ingestion_worker.storage import file_exists, resolve_path
+from crucible_worker import storage
+from crucible_worker.storage import file_exists, resolve_path
 
 MOUNTS = {
     "crucible-uploads": "/mnt/gcs",
@@ -88,9 +88,9 @@ def object_storage(env=None, **objects):
     import obstore
     from obstore.store import MemoryStore
 
-    from crucible_ingestion_worker.config import load_config
+    from crucible_worker.config import load_config
 
-    base = {"CRUCIBLE_API_URL": "u", "CRUCIBLE_API_KEY": "k", "RABBITMQ_HOST": "h", "RABBITMQ_PASSWORD": "pw",
+    base = {"WORKER_KIND": "ingestion", "CRUCIBLE_API_URL": "u", "CRUCIBLE_API_KEY": "k", "RABBITMQ_HOST": "h", "RABBITMQ_PASSWORD": "pw",
             "QUEUE": "q", "STORAGE_BACKEND": "s3", "STORAGE_BUCKETS": "crucible-files"}
     base.update(env or {})
     store = MemoryStore()

@@ -15,19 +15,17 @@ DEREGISTER_TIMEOUT = 3
 DEREGISTER_BACKOFF = (0.5, 1)
 
 
-def registration_body(config) -> dict:
-    from crucible_ingestion.ingestors.registry import capabilities
-
-    return {"kind": "ingestion",
-            "capabilities": capabilities(),
+def registration_body(config, handler) -> dict:
+    return {"kind": handler.kind,
+            "capabilities": handler.capabilities(),
             "buckets": sorted(set(config.storage_buckets) | set(config.storage_mounts)),
-            "worker_version": version("crucible-ingestion-worker"),
-            "package_version": version("crucible-ingestion")}
+            "worker_version": version("crucible-worker"),
+            "package_version": handler.package_version}
 
 
 class Registration:
-    """Registers this worker's ingestors with the API (PUT /workers/{worker_id}) and renews the
-    registration every heartbeat_seconds the API asks for, until stopped. Ingestion never depends
+    """Registers what this worker can run with the API (PUT /workers/{worker_id}) and renews the
+    registration every heartbeat_seconds the API asks for, until stopped. Jobs never depend
     on it: a refused or failed call is logged and tried again at the next heartbeat."""
 
     def __init__(self, config, body: dict, worker_id: Optional[str] = None, session=None):
