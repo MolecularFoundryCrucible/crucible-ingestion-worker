@@ -43,9 +43,10 @@ Configuration comes only from environment variables. Each secret is given exactl
 | `RABBITMQ_PASSWORD` | required, secret | Broker password |
 | `RABBITMQ_VHOST` | `/` | Broker virtual host |
 | `RABBITMQ_HEARTBEAT` | `60` | Connection heartbeat, in seconds |
-| `QUEUE` | required | Queue to consume, for example `ingestion-main-small` |
-| `FAILED_QUEUE` | `<QUEUE>-failed` | Where failed jobs are copied |
-| `NOT_SUPPORTED_QUEUE` | `not-supported` | Where unsupported files are copied; empty to turn off |
+| `QUEUE` | required | Queue to consume, for example `crucible.ingestion.small` |
+| `QUEUE_DECLARE` | `declare` | `passive` to use queues the broker's definitions declare (see Queues); `declare` creates transient queues, which RabbitMQ 4 refuses |
+| `FAILED_QUEUE` | `<QUEUE>-failed` | Where failed jobs are copied; `declare` only |
+| `NOT_SUPPORTED_QUEUE` | `not-supported` | Where unsupported files are copied, empty to turn off; `declare` only |
 | `PREFETCH_COUNT` | `1` | Jobs held at once |
 | `STORAGE_MOUNTS` | empty | JSON object of bucket to directory, for example `{"crucible-files": "/mnt/files"}` |
 | `STORAGE_EXISTS_CHECK` | empty | `gcs` to confirm a mounted file in GCS when the mount's listing may be stale |
@@ -60,6 +61,24 @@ Configuration comes only from environment variables. Each secret is given exactl
 | `HEALTH_FILE` | `/tmp/worker-alive` | File touched while connected; empty to turn off |
 | `HEALTH_INTERVAL` | `15` | Seconds between touches |
 | `LOG_LEVEL` | `INFO` | Log level |
+
+## Queues
+
+The broker's topology comes from RabbitMQ definitions that each component ships in its image under `/usr/share/crucible/rabbitmq/`. The worker's file, [`rabbitmq/50-crucible-ingestion-worker.json`](rabbitmq/50-crucible-ingestion-worker.json), declares the quorum queues `crucible.ingestion.{small,medium,large}`, bound to the API's `crucible.ingestion` exchange by tier, their dead-letter queues `crucible.ingestion.<tier>.failed`, and the exchange `crucible.ingestion.dlx` that routes to them. It needs crucible-api's `10-crucible-api.json` loaded first, and the deployment's own definitions (vhost, users, policies) before both: RabbitMQ imports a definitions directory one file at a time in name order.
+
+With `QUEUE_DECLARE=passive` the worker only checks that `QUEUE` exists, and exits with an error if it does not. A job that fails is reported to the API and rejected, and the broker dead-letters it with its original properties. The deployment's policy sets the rest, for example:
+
+```
+rabbitmqctl set_policy --apply-to queues ingestion '^crucible\.ingestion\.(small|medium|large)$' \
+  '{"dead-letter-exchange": "crucible.ingestion.dlx", "delivery-limit": 50,
+    "dead-letter-strategy": "at-least-once", "overflow": "reject-publish"}'
+```
+
+Set the delivery limit explicitly, since RabbitMQ 4 defaults it to 20. It counts deliveries that end without an acknowledgement, such as a worker crashing on a message, so a message that keeps killing workers is dead-lettered; on RabbitMQ 4.4 the worker's own returns of a job meant for another worker (at most 30 per worker) do not count. Set `consumer_timeout` longer than the slowest job, since a job is acknowledged only when it ends.
+
+A passive check of a missing queue fails with 404, or with 403 when the user has no configure permission, as a least-privilege worker user should not; the worker reports both as a missing or unreadable queue.
+
+With `QUEUE_DECLARE=declare`, the default for brokers that predate these definitions, the worker declares `QUEUE`, `FAILED_QUEUE` and `NOT_SUPPORTED_QUEUE` as transient queues and copies failed jobs itself.
 
 ## Registration with the API
 

@@ -24,11 +24,11 @@ A `vX.Y.Z` tag publishes `ghcr.io/molecularfoundrycrucible/crucible-ingestion-wo
    git push origin vX.Y.Z
    ```
 
-6. When the workflow finishes, create the GitHub release with the changelog section as its notes:
+6. When the workflow finishes, create the GitHub release with the changelog section as its notes and the RabbitMQ definitions attached:
 
    ```bash
    awk '/^## \[X.Y.Z\]/{f=1;next} /^(## |\[)/{f=0} f' CHANGELOG.md > notes.md
-   gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file notes.md
+   gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file notes.md rabbitmq/50-crucible-ingestion-worker.json
    ```
 
 7. Check the published digest (in the workflow summary) and its labels, `org.opencontainers.image.version` and `gov.lbl.crucible.ingestion.version`.

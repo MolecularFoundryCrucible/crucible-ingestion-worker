@@ -45,6 +45,7 @@ class Config:
     rabbitmq_password: str = field(repr=False)
     rabbitmq_heartbeat: int
     queue: str
+    queue_declare: str
     failed_queue: str
     not_supported_queue: Optional[str]
     prefetch_count: int
@@ -110,6 +111,9 @@ def _storage_buckets(env: Mapping[str, str], backend: str) -> frozenset:
 
 def load_config(env: Mapping[str, str] = os.environ) -> Config:
     queue = _required(env, "QUEUE")
+    queue_declare = env.get("QUEUE_DECLARE") or "declare"
+    if queue_declare not in ("declare", "passive"):
+        raise ConfigError(f"QUEUE_DECLARE must be 'declare' or 'passive', got {queue_declare!r}")
     exists_check = env.get("STORAGE_EXISTS_CHECK", "")
     if exists_check not in ("", "gcs"):
         raise ConfigError(f"STORAGE_EXISTS_CHECK must be empty or 'gcs', got {exists_check!r}")
@@ -130,6 +134,7 @@ def load_config(env: Mapping[str, str] = os.environ) -> Config:
         rabbitmq_password=read_secret("RABBITMQ_PASSWORD", env),
         rabbitmq_heartbeat=_integer(env, "RABBITMQ_HEARTBEAT", 60),
         queue=queue,
+        queue_declare=queue_declare,
         failed_queue=env.get("FAILED_QUEUE") or f"{queue}-failed",
         not_supported_queue=env.get("NOT_SUPPORTED_QUEUE", "not-supported") or None,
         prefetch_count=_integer(env, "PREFETCH_COUNT", 1),

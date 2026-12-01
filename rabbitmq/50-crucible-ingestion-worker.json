@@ -1,0 +1,21 @@
+{
+  "exchanges": [
+    {"name": "crucible.ingestion.dlx", "vhost": "/", "type": "direct", "durable": true, "auto_delete": false, "internal": false, "arguments": {}}
+  ],
+  "queues": [
+    {"name": "crucible.ingestion.small", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum"}},
+    {"name": "crucible.ingestion.medium", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum"}},
+    {"name": "crucible.ingestion.large", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum"}},
+    {"name": "crucible.ingestion.small.failed", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum"}},
+    {"name": "crucible.ingestion.medium.failed", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum"}},
+    {"name": "crucible.ingestion.large.failed", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum"}}
+  ],
+  "bindings": [
+    {"source": "crucible.ingestion", "vhost": "/", "destination": "crucible.ingestion.small", "destination_type": "queue", "routing_key": "small", "arguments": {}},
+    {"source": "crucible.ingestion", "vhost": "/", "destination": "crucible.ingestion.medium", "destination_type": "queue", "routing_key": "medium", "arguments": {}},
+    {"source": "crucible.ingestion", "vhost": "/", "destination": "crucible.ingestion.large", "destination_type": "queue", "routing_key": "large", "arguments": {}},
+    {"source": "crucible.ingestion.dlx", "vhost": "/", "destination": "crucible.ingestion.small.failed", "destination_type": "queue", "routing_key": "small", "arguments": {}},
+    {"source": "crucible.ingestion.dlx", "vhost": "/", "destination": "crucible.ingestion.medium.failed", "destination_type": "queue", "routing_key": "medium", "arguments": {}},
+    {"source": "crucible.ingestion.dlx", "vhost": "/", "destination": "crucible.ingestion.large.failed", "destination_type": "queue", "routing_key": "large", "arguments": {}}
+  ]
+}

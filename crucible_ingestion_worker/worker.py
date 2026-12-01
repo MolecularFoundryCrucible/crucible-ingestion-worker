@@ -29,6 +29,16 @@ REQUEUE_DELAY = 10
 MAX_REQUEUES = 30
 
 
+def give_up(ch, method, body: bytes, config: Config) -> None:
+    """Ends a job that cannot succeed. With passive queues the message is rejected and the broker
+    dead-letters it, keeping its properties; otherwise it is copied to FAILED_QUEUE."""
+    if config.queue_declare == "passive":
+        ch.basic_reject(delivery_tag=method.delivery_tag, requeue=False)
+    else:
+        ch.basic_publish(exchange="", routing_key=config.failed_queue, body=body)
+        ch.basic_ack(delivery_tag=method.delivery_tag)
+
+
 def ingestion_version() -> str:
     """The crucible-ingestion commit for a git install, else its package version."""
     return get_ingestion_githash() or version("crucible-ingestion")
@@ -52,17 +62,12 @@ class JobHandler:
         self.live_ingestors = live_ingestors or self._fetch_live_ingestors
         self.requeues: dict = {}
 
-    def _fail(self, ch, message: dict, status: str, **fields) -> None:
-        self.client.ingestions.update(message["reqid"], status, **fields)
-        ch.basic_publish(exchange="", routing_key=self.config.failed_queue, body=json.dumps(message))
-
     def __call__(self, ch, method, props, body) -> None:
         try:
             message = json.loads(body.decode("utf-8").strip())
         except (UnicodeDecodeError, json.JSONDecodeError):
-            logger.error(f"Unparseable message moved to {self.config.failed_queue}: {body[:200]!r}")
-            ch.basic_publish(exchange="", routing_key=self.config.failed_queue, body=body)
-            ch.basic_ack(delivery_tag=method.delivery_tag)
+            logger.error(f"Unparseable message, giving up: {body[:200]!r}")
+            give_up(ch, method, body, self.config)
             return
         reqid = message["reqid"]
         if self._already_complete(reqid):
@@ -87,11 +92,11 @@ class JobHandler:
         if local_path is None and remote is None:
             logger.error(f"Cannot resolve {message['filename']}: no mount covers it and its bucket is not in STORAGE_BUCKETS")
             self.client.ingestions.update(reqid, status="file not found")
-            ch.basic_publish(exchange="", routing_key=self.config.failed_queue, body=json.dumps(message))
-            ch.basic_ack(delivery_tag=method.delivery_tag)
+            give_up(ch, method, body, self.config)
             return
 
-        logger.info(f"received message {message} .. starting processing")
+        message_id = getattr(props, "message_id", None)
+        logger.info(f"received message {message}{f' ({message_id})' if message_id else ''} .. starting processing")
         self.client.ingestions.update(reqid, status="started", ingestion_githash=self.version)
 
         ingestion_class = None
@@ -131,7 +136,7 @@ class JobHandler:
 
             if not supported:
                 self.client.ingestions.update(reqid, status="not supported", ingestion_githash=self.version)
-                if self.config.not_supported_queue:
+                if self.config.not_supported_queue and self.config.queue_declare != "passive":
                     ch.basic_publish(exchange="", routing_key=self.config.not_supported_queue, body=json.dumps(message))
                 logger.warning(f"[x] Received {body} and was not a supported file type - skipping")
             else:
@@ -142,8 +147,8 @@ class JobHandler:
 
         except Exception as err:
             logger.error(f"[x] Received {body} but failed with error {err}")
-            self._fail(ch, message, "failed", ingestion_githash=self.version, ingestion_class=ingestion_class)
-            ch.basic_ack(delivery_tag=method.delivery_tag)
+            self.client.ingestions.update(reqid, "failed", ingestion_githash=self.version, ingestion_class=ingestion_class)
+            give_up(ch, method, body, self.config)
 
     def _offered_elsewhere(self, ingestor: str) -> bool:
         """Whether a live worker registered the ingestor; without an answer, run the job here as before."""
@@ -199,6 +204,10 @@ class ThreadSafeChannel:
         self._connection.add_callback_threadsafe(
             functools.partial(self._channel.basic_nack, delivery_tag=delivery_tag, requeue=requeue))
 
+    def basic_reject(self, delivery_tag, requeue) -> None:
+        self._connection.add_callback_threadsafe(
+            functools.partial(self._channel.basic_reject, delivery_tag=delivery_tag, requeue=requeue))
+
 
 class Consumer:
     """Runs each job in a thread so the connection keeps serving heartbeats, and
@@ -223,9 +232,8 @@ class Consumer:
         try:
             self.handler(proxy, method, props, body)
         except Exception:
-            logger.exception(f"Unhandled error; message moved to {self.config.failed_queue}")
-            proxy.basic_publish(exchange="", routing_key=self.config.failed_queue, body=body)
-            proxy.basic_ack(delivery_tag=method.delivery_tag)
+            logger.exception("Unhandled error, giving up on the message")
+            give_up(proxy, method, body, self.config)
 
     def _beat(self) -> None:
         if self.config.health_file:
@@ -251,6 +259,10 @@ class Consumer:
         self.connection.close()
 
 
+class QueueMissing(RuntimeError):
+    pass
+
+
 def connect(config: Config):
     import pika
 
@@ -262,6 +274,16 @@ def connect(config: Config):
                                            heartbeat=config.rabbitmq_heartbeat)
     connection = pika.BlockingConnection(parameters)
     channel = connection.channel()
+    if config.queue_declare == "passive":
+        try:
+            channel.queue_declare(queue=config.queue, passive=True)
+        except pika.exceptions.ChannelClosedByBroker as err:
+            connection.close()
+            # A user without configure permission gets 403, not 404, for a queue that does not exist.
+            raise QueueMissing(f"Queue {config.queue} is missing, or {config.rabbitmq_user} may not read it "
+                               f"({err.reply_code} {err.reply_text}); load the definitions that declare it "
+                               f"and grant read on it, or set QUEUE_DECLARE=declare") from None
+        return connection, channel
     for queue in (config.queue, config.failed_queue, config.not_supported_queue):
         if queue:
             channel.queue_declare(queue=queue)
@@ -276,7 +298,11 @@ def main(env=os.environ) -> None:
 
     config = load_config(env)
     logging.getLogger().setLevel(config.log_level)
-    connection, channel = connect(config)
+    try:
+        connection, channel = connect(config)
+    except QueueMissing as err:
+        logger.error(str(err))
+        raise SystemExit(1) from None
     client = CrucibleClient(api_url=config.api_url, api_key=config.api_key)
     set_client(client)
     handler = JobHandler(config, client)
