@@ -308,17 +308,24 @@ def main(env=os.environ) -> None:
     handler = JobHandler(config, client)
     channel.basic_qos(prefetch_count=config.prefetch_count)
     consumer = Consumer(connection, channel, handler, config)
-    signal.signal(signal.SIGTERM, consumer.request_stop)
-    signal.signal(signal.SIGINT, consumer.request_stop)
     try:
         registration = Registration(config, registration_body(config))
         registration.start()
     except Exception as err:
         registration = None
         logger.warning(f"Not registering with the API: {err}")
+
+    def stop(*_) -> None:
+        consumer.request_stop()
+        # Deregistering now, not after the drain, keeps the retries inside the pod's grace period.
+        if registration is not None:
+            registration.stop()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
     logger.info(f"[*] Waiting for messages on {config.queue} (crucible-ingestion {handler.version})")
     try:
         consumer.run()
     finally:
         if registration is not None:
-            registration.stop()
+            registration.stop().join()

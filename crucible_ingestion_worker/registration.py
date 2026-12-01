@@ -1,6 +1,7 @@
 import logging
 import socket
 import threading
+import time
 from importlib.metadata import version
 from typing import Optional
 
@@ -10,6 +11,8 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_HEARTBEAT = 150
 REQUEST_TIMEOUT = 5
+DEREGISTER_TIMEOUT = 3
+DEREGISTER_BACKOFF = (0.5, 1)
 
 
 def registration_body(config) -> dict:
@@ -34,6 +37,8 @@ class Registration:
         self.session.headers["Authorization"] = f"Bearer {config.api_key}"
         self.stopped = threading.Event()
         self.thread: Optional[threading.Thread] = None
+        self.stopper: Optional[threading.Thread] = None
+        self.lock = threading.Lock()
         self.last_status = None
         self.reported_ignored = False
 
@@ -77,12 +82,28 @@ class Registration:
         self.thread = threading.Thread(target=self._run, name="registration", daemon=True)
         self.thread.start()
 
-    def stop(self) -> None:
+    def stop(self) -> threading.Thread:
+        """Deregisters in a thread, so a signal handler can call it; later calls return the same thread."""
+        with self.lock:
+            if self.stopper is None:
+                self.stopper = threading.Thread(target=self._deregister, name="deregistration", daemon=True)
+                self.stopper.start()
+        return self.stopper
+
+    def _deregister(self) -> None:
         self.stopped.set()
         if self.thread is not None:
             # Waiting out a PUT in flight keeps it from landing after the DELETE and registering a stopped worker.
             self.thread.join(timeout=REQUEST_TIMEOUT + 1)
-        try:
-            self.session.delete(self.url, timeout=REQUEST_TIMEOUT)
-        except Exception as err:
-            logger.debug(f"Could not deregister: {err}")
+        # Kept within the shutdown grace period: an API rollout can drop a single attempt.
+        for delay in (*DEREGISTER_BACKOFF, None):
+            try:
+                response = self.session.delete(self.url, timeout=DEREGISTER_TIMEOUT)
+                if response.ok or response.status_code == 404:
+                    return
+                error = f"{response.status_code} {response.text[:200]}"
+            except Exception as err:
+                error = f"{type(err).__name__}: {str(err)[:200]}"
+            if delay is not None:
+                time.sleep(delay)
+        logger.warning(f"Deregistration failed ({error}); the API expires the registration within 10 minutes")
