@@ -82,7 +82,7 @@ With `QUEUE_DECLARE=declare`, the default for brokers that predate these definit
 
 ## Registration with the API
 
-The worker tells the API which ingestors it runs, so the API's `GET /ingestors` lists only what live workers can do. At startup it sends `PUT /workers/{hostname}` with `crucible-ingestion`'s selectable ingestors (`capabilities()`), the buckets it reads (`STORAGE_BUCKETS` and `STORAGE_MOUNTS`) and both versions, renews it every `heartbeat_seconds` the API returns (150 s by default), and sends `DELETE` on a clean shutdown. The API forgets a worker 10 minutes after its last renewal. The hostname is the worker id: the pod name on Kubernetes; set a distinct `hostname:` per container elsewhere if they could collide.
+The worker tells the API which ingestors it runs, so the API's `GET /ingestors` lists only what live workers can do. At startup it sends `PUT /workers/{hostname}` with `crucible-ingestion`'s selectable ingestors (`capabilities()`), the buckets it reads (`STORAGE_BUCKETS` and `STORAGE_MOUNTS`) and both versions, renews it every `heartbeat_seconds` the API returns (150 s by default), and sends `DELETE` (up to 3 tries) as soon as it is asked to stop. The API forgets a worker 10 minutes after its last renewal. The hostname is the worker id: the pod name on Kubernetes; set a distinct `hostname:` per container elsewhere if they could collide.
 
 `CRUCIBLE_API_KEY` must belong to a service account for the API to accept the registration. Ingestion never depends on it: an API without the endpoint (404 or 405) is retried quietly, any other refusal is logged once as a warning, and metadata the API ignored is logged once.
 

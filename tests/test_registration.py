@@ -32,6 +32,10 @@ class Session:
 
     def delete(self, url, timeout):
         self.calls.append(("DELETE", url, None))
+        response = self.responses.pop(0) if self.responses else Response(204)
+        if isinstance(response, Exception):
+            raise response
+        return response
 
 
 def test_registers_follows_the_heartbeat_and_reports_ignored_metadata_once(caplog):
@@ -57,5 +61,15 @@ def test_stop_deregisters():
     session = Session(Response(200, {"heartbeat_seconds": 3600}))
     registration = Registration(CONFIG, BODY, worker_id="pod-1", session=session)
     registration.start()
-    registration.stop()
+    registration.stop().join()
     assert [c[0] for c in session.calls] == ["PUT", "DELETE"]
+
+
+def test_deregistration_is_retried_then_reported(caplog, monkeypatch):
+    monkeypatch.setattr("crucible_ingestion_worker.registration.time.sleep", lambda s: None)
+    session = Session(Response(502), requests.exceptions.ConnectionError("down"), Response(503))
+    registration = Registration(CONFIG, BODY, worker_id="pod-1", session=session)
+    with caplog.at_level(logging.WARNING):
+        registration.stop().join()
+    assert [c[0] for c in session.calls] == ["DELETE"] * 3
+    assert "Deregistration failed (503" in caplog.text

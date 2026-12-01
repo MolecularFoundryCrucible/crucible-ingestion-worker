@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `QUEUE_DECLARE=passive` uses the queue the broker's definitions declare and exits if it is missing. A failed job is then rejected for the broker to dead-letter, keeping its properties, instead of being copied to `FAILED_QUEUE`; `FAILED_QUEUE` and `NOT_SUPPORTED_QUEUE` apply only to `QUEUE_DECLARE=declare`, the default.
 - The message's `message_id`, when present, is logged when a job starts.
 
+### Changed
+
+- The worker deregisters as soon as it is asked to stop, before the current job drains, and retries the `DELETE` up to 3 times; a final failure is logged as a warning.
+
 ## [0.5.0] - 2026-11-24
 
 Registration of the worker's ingestors with the API. crucible-ingestion 0.3.5.
