@@ -70,7 +70,11 @@ class Registration:
         self.last_status = status
         # 404 and 405 mean an API without worker registration; anything else is worth a look.
         level = logging.DEBUG if status in (404, 405) else logging.WARNING
-        logger.log(level, f"Worker registration not accepted ({status}): {detail}")
+        hint = ""
+        if status == 403:
+            role = " with the platform admin role" if self.body.get("kind") == "postprocessing" else ""
+            hint = f"; CRUCIBLE_API_KEY must belong to a service account{role}"
+        logger.log(level, f"Worker registration not accepted ({status}): {detail}{hint}")
 
     def _run(self) -> None:
         while not self.stopped.is_set():
