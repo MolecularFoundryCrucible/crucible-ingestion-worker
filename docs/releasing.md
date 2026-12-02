@@ -8,7 +8,7 @@ A `vX.Y.Z` tag publishes `ghcr.io/molecularfoundrycrucible/crucible-worker-inges
 
 - Add an entry under `Unreleased` in the same change, for anything an operator notices: settings, image, job handling. Internal changes get no entry.
 - Each entry is one short line stating what changed. No rationale, background or narration.
-- Sections, in this order, only when used: `Breaking changes`, `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`.
+- Sections, in this order, only when used: `Breaking changes`, `Upgrade notes` (one imperative line per action an operator must take), `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`.
 - At release, each version starts with a one-line summary of the release, ending with the bundled crucible-ingestion and crucible-postprocessing versions.
 
 ## Cutting a release

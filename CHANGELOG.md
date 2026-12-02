@@ -11,6 +11,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Renamed to crucible-worker. The ingestion image is now `ghcr.io/molecularfoundrycrucible/crucible-worker-ingestion` and its RabbitMQ definitions `50-crucible-worker-ingestion.json`.
 - `WORKER_KIND` (`ingestion` or `postprocessing`) is required; each image sets it.
 
+### Upgrade notes
+
+- Pull `crucible-worker-ingestion` in place of `crucible-ingestion-worker`.
+- Load `50-crucible-worker-ingestion.json` in place of `50-crucible-ingestion-worker.json`.
+- Give postprocessing workers the API key of a service account with the platform admin role.
+- Set `WORKER_KIND` when running the worker outside its images.
+
 ### Added
 
 - Postprocessing: `WORKER_KIND=postprocessing` runs crucible-postprocessing pipelines and reports each run to the API. Published as `ghcr.io/molecularfoundrycrucible/crucible-worker-postprocessing`, with its quorum queues, dead-letter queues and dead-letter exchange in `50-crucible-worker-postprocessing.json`.

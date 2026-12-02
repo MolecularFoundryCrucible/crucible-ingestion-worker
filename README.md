@@ -96,7 +96,7 @@ With `QUEUE_DECLARE=declare`, the default for brokers that predate these definit
 
 The worker tells the API what it can run, so the API offers only what live workers can do. At startup it sends `PUT /workers/{hostname}` with its kind, its library's `capabilities()` (the selectable ingestors, or the installed pipelines), the buckets it reads (`STORAGE_BUCKETS` and `STORAGE_MOUNTS`) and both versions, renews it every `heartbeat_seconds` the API returns (150 s by default), and sends `DELETE` (up to 3 tries) as soon as it is asked to stop. The API forgets a worker 10 minutes after its last renewal. The hostname is the worker id: the pod name on Kubernetes; set a distinct `hostname:` per container elsewhere if they could collide.
 
-`CRUCIBLE_API_KEY` must belong to a service account for the API to accept the registration. Jobs never depend on it: an API without the endpoint (404 or 405) is retried quietly, any other refusal is logged once as a warning, and metadata the API ignored is logged once.
+`CRUCIBLE_API_KEY` must belong to a service account for the API to accept the registration, and for a postprocessing worker one with the platform admin role. Jobs never depend on it: an API without the endpoint (404 or 405) is retried quietly, any other refusal is logged once as a warning, and metadata the API ignored is logged once.
 
 An ingestion job naming an ingestor this worker lacks, while another live worker offers it (during a rollout, for example), goes back to the queue after 10 s, up to 30 times per worker. When no live worker offers it, or no other worker takes it by then, the worker runs the job as before.
 
