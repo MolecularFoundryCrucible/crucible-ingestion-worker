@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-01
+
+Quorum queues from broker definitions with dead-lettering, and sturdier deregistration. crucible-ingestion 0.3.6.
+
 ### Added
 
 - RabbitMQ definitions for the worker's quorum queues, dead-letter queues and dead-letter exchange, in the image at `/usr/share/crucible/rabbitmq/50-crucible-ingestion-worker.json` and attached to each release.
@@ -15,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - The worker deregisters as soon as it is asked to stop, before the current job drains, and retries the `DELETE` up to 3 times; a final failure is logged as a warning.
+- crucible-ingestion 0.3.6.
 
 ## [0.5.0] - 2026-11-24
 
@@ -112,7 +117,8 @@ First release as `crucible-ingestion-worker`: generic configuration, threaded jo
 - Unreadable or crashing messages move to the failed queue.
 - Images on ghcr from version tags, with the crucible-ingestion version in the label `gov.lbl.crucible.ingestion.version`; `CRUCIBLE_INGESTION_SPEC` builds against another crucible-ingestion.
 
-[Unreleased]: https://github.com/MolecularFoundryCrucible/crucible-ingestion-worker/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/MolecularFoundryCrucible/crucible-ingestion-worker/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/MolecularFoundryCrucible/crucible-ingestion-worker/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/MolecularFoundryCrucible/crucible-ingestion-worker/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/MolecularFoundryCrucible/crucible-ingestion-worker/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/MolecularFoundryCrucible/crucible-ingestion-worker/compare/v0.4.0...v0.4.1
