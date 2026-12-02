@@ -56,11 +56,11 @@ class Registration:
             return DEFAULT_HEARTBEAT
         if self.last_status != status:
             logger.info(f"Registered with the API as {self.url.rsplit('/', 1)[1]} "
-                        f"({len(self.body['capabilities'])} ingestors)")
+                        f"({len(self.body['capabilities'])} {self.body['kind']} capabilities)")
         self.last_status = status
         if not self.reported_ignored:
             for item in ignored:
-                logger.warning(f"The API ignored {item.get('field')} of ingestor {item.get('name')}: {item.get('reason')}")
+                logger.warning(f"The API ignored {item.get('field')} of {item.get('name')}: {item.get('reason')}")
             self.reported_ignored = True
         return heartbeat
 
