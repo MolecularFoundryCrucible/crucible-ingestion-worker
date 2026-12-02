@@ -20,7 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
-- Postprocessing: `WORKER_KIND=postprocessing` runs crucible-postprocessing pipelines and reports each run to the API. Published as `ghcr.io/molecularfoundrycrucible/crucible-worker-postprocessing`, with its quorum queues, dead-letter queues and dead-letter exchange in `50-crucible-worker-postprocessing.json`.
+- Postprocessing: `WORKER_KIND=postprocessing` runs crucible-postprocessing 0.1.0 pipelines (`rga_analysis`, `carrier_segmentation`, `insitu_aggregation`) and reports each run to the API. Published as `ghcr.io/molecularfoundrycrucible/crucible-worker-postprocessing`, with its quorum queues, dead-letter queues and dead-letter exchange in `50-crucible-worker-postprocessing.json`.
 
 ## [0.6.0] - 2026-12-01
 
