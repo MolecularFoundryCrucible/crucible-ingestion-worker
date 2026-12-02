@@ -102,7 +102,7 @@ An ingestion job naming an ingestor this worker lacks, while another live worker
 
 ## Postprocessing runs
 
-A postprocessing job carries a `run_id`, a dataset and a pipeline name. The worker skips a run the API already reports as finished, so a redelivered message runs at most once more while its run is still open, and pipelines are written to be safe to repeat. It reports the run as `running`, calls the pipeline from crucible-postprocessing with the run's parameters, a scratch directory and access to the dataset's files, then reports `completed`; an exception reports `failed` with its message, cut to 4000 characters, and dead-letters the job. A pipeline that is not installed in the image fails the same way.
+A postprocessing job carries a `run_id`, a dataset and a pipeline name. The worker skips a run the API already reports as finished, so a redelivered message runs at most once more while its run is still open, and pipelines are written to be safe to repeat. It reports the run as `running`, calls the pipeline from crucible-postprocessing with the run's parameters, a scratch directory and access to the dataset's files, then reports `completed`; an exception reports `failed` with its message, cut to 4000 characters, and dead-letters the job. A pipeline that is not installed in the image fails the same way. A worker on `crucible.postprocessing.<key>` registers and runs only the pipeline named by that key, with `_` for `-`, so one image serves a Deployment per pipeline, each sized for its pipeline; a message for another pipeline fails.
 
 ## Running
 

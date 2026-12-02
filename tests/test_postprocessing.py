@@ -74,14 +74,16 @@ def run(tmp_path):
     (tmp_path / "MF1" / "_files").mkdir(parents=True)
     (tmp_path / "MF1" / "_files" / "abc").write_text("data")
 
-    def run(pipeline, status="queued"):
+    def run(pipeline, status="queued", queue="q"):
         PIPELINES["rga_analysis"] = pipeline
         config = load_config({"WORKER_KIND": "postprocessing", "CRUCIBLE_API_URL": "u", "CRUCIBLE_API_KEY": "k",
-                              "RABBITMQ_HOST": "h", "RABBITMQ_PASSWORD": "pw", "QUEUE": "q",
+                              "RABBITMQ_HOST": "h", "RABBITMQ_PASSWORD": "pw", "QUEUE": queue,
                               "QUEUE_DECLARE": "passive", "WORK_DIR": str(tmp_path / "work"),
                               "STORAGE_MOUNTS": json.dumps({"mf-storage-prod": str(tmp_path)})})
         client, channel = Client(status), Channel()
-        postprocessing.Handler(config, client)(channel, Method(), None, BODY)
+        handler = postprocessing.Handler(config, client)
+        handler(channel, Method(), None, BODY)
+        run.capabilities = handler.capabilities()
         return client.postprocessing.calls, channel
     return run
 
@@ -110,3 +112,10 @@ def test_a_failed_run_reports_a_truncated_error_and_is_dead_lettered(run):
 def test_a_finished_run_is_acknowledged_without_running(run):
     calls, channel = run(lambda ctx: pytest.fail("ran"), status="completed")
     assert calls == [] and channel.acked == [5]
+
+
+def test_a_pipeline_queue_advertises_and_runs_only_its_pipeline(run):
+    PIPELINES["carrier_segmentation"] = lambda ctx: None
+    calls, channel = run(lambda ctx: pytest.fail("ran"), queue="crucible.postprocessing.carrier-segmentation")
+    assert run.capabilities == [{"name": "carrier_segmentation"}]
+    assert calls[-1][0] == "failed" and channel.rejected == [(5, False)]

@@ -16,6 +16,7 @@ from .storage import ObjectStorage, local_name, resolve_path
 logger = logging.getLogger(__name__)
 
 FINISHED = ("completed", "failed")
+QUEUE_PREFIX = "crucible.postprocessing."
 MAX_ERROR = 4000
 
 
@@ -32,13 +33,16 @@ class Handler:
         self.config = config
         self.client = client
         self.storage = storage or ObjectStorage(config)
+        # The queue crucible.postprocessing.<routing key> carries one pipeline, named as its key with _ for -.
+        self.pipeline = (config.queue[len(QUEUE_PREFIX):].replace("-", "_")
+                         if config.queue.startswith(QUEUE_PREFIX) else None)
 
     @property
     def package_version(self) -> str:
         return version(self.package)
 
     def capabilities(self) -> list:
-        return crucible_postprocessing.capabilities()
+        return [c for c in crucible_postprocessing.capabilities() if self.pipeline in (None, c["name"])]
 
     def __call__(self, ch, method, props, body) -> None:
         try:
@@ -51,6 +55,9 @@ class Handler:
         if self._finished(run_id):
             logger.info(f"Run {run_id} already finished; acknowledging the redelivered job without running it")
             ch.basic_ack(delivery_tag=method.delivery_tag)
+            return
+        if self.pipeline not in (None, message.get("pipeline")):
+            self._fail(ch, method, body, run_id, f"Pipeline {message.get('pipeline')!r} reached the queue of {self.pipeline}")
             return
         pipeline = get_pipeline(message.get("pipeline"))
         if pipeline is None:
