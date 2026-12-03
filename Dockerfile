@@ -10,7 +10,7 @@ ENV UV_NO_DEV=1 \
 
 RUN apt-get update && apt-get install -yq --no-upgrade unzip curl && rm -rf /var/lib/apt/lists/*
 
-RUN groupadd --gid 10001 worker && useradd --create-home --uid 10001 --gid 10001 worker && mkdir /app && chown worker:worker /app
+RUN groupadd --gid 10001 worker && useradd --create-home --uid 10001 --gid 10001 worker && mkdir /app /work && chown worker:worker /app /work
 WORKDIR /app
 
 CMD ["/app/.venv/bin/python", "-m", "crucible_worker"]

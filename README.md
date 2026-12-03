@@ -9,7 +9,7 @@ The worker reads files from storage and writes results only through the API. Run
 
 ## Images
 
-`ghcr.io/molecularfoundrycrucible/crucible-worker-ingestion` and `ghcr.io/molecularfoundrycrucible/crucible-worker-postprocessing`, tagged `X.Y.Z` and `X.Y`. Pin by digest. Releases before 0.7.0 were `crucible-ingestion-worker`. The images run as uid 10001 and need a writable `/tmp` large enough for the largest downloaded file.
+`ghcr.io/molecularfoundrycrucible/crucible-worker-ingestion` and `ghcr.io/molecularfoundrycrucible/crucible-worker-postprocessing`, tagged `X.Y.Z` and `X.Y`. Pin by digest. Releases before 0.7.0 were `crucible-ingestion-worker`. The images run as uid 10001 and need a writable `WORK_DIR` large enough for the largest downloaded file; `/work` is an empty directory for a volume.
 
 ## Configuration
 
