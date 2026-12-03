@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-03
+
+Registration under deployments for scale to zero, retired work skipped, and postprocessing logs at INFO. crucible-ingestion 0.3.7, crucible-postprocessing 0.1.0.
+
 ### Upgrade notes
 
 - Upgrade crucible-api to 4.3.0 before setting `WORKER_DEPLOYMENT`.
@@ -164,7 +168,8 @@ First release as `crucible-ingestion-worker`: generic configuration, threaded jo
 - Unreadable or crashing messages move to the failed queue.
 - Images on ghcr from version tags, with the crucible-ingestion version in the label `gov.lbl.crucible.ingestion.version`; `CRUCIBLE_INGESTION_SPEC` builds against another crucible-ingestion.
 
-[Unreleased]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.5.0...v0.6.0
