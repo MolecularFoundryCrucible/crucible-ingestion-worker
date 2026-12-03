@@ -1,6 +1,6 @@
 [project]
 name = "crucible-worker"
-version = "0.6.0"
+version = "0.7.0"
 
 description = "Crucible worker: runs ingestion and postprocessing jobs queued by a Crucible API"
 readme = "README.md"

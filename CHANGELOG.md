@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-02
+
+Renamed to crucible-worker, with a postprocessing worker beside the ingestion worker. crucible-ingestion 0.3.6, crucible-postprocessing 0.1.0.
+
 ### Breaking changes
 
 - Renamed to crucible-worker. The ingestion image is now `ghcr.io/molecularfoundrycrucible/crucible-worker-ingestion` and its RabbitMQ definitions `50-crucible-worker-ingestion.json`.
@@ -133,13 +137,14 @@ First release as `crucible-ingestion-worker`: generic configuration, threaded jo
 - Unreadable or crashing messages move to the failed queue.
 - Images on ghcr from version tags, with the crucible-ingestion version in the label `gov.lbl.crucible.ingestion.version`; `CRUCIBLE_INGESTION_SPEC` builds against another crucible-ingestion.
 
-[Unreleased]: https://github.com/MolecularFoundryCrucible/crucible-ingestion-worker/compare/v0.6.0...HEAD
-[0.6.0]: https://github.com/MolecularFoundryCrucible/crucible-ingestion-worker/compare/v0.5.0...v0.6.0
-[0.5.0]: https://github.com/MolecularFoundryCrucible/crucible-ingestion-worker/compare/v0.4.2...v0.5.0
-[0.4.2]: https://github.com/MolecularFoundryCrucible/crucible-ingestion-worker/compare/v0.4.1...v0.4.2
-[0.4.1]: https://github.com/MolecularFoundryCrucible/crucible-ingestion-worker/compare/v0.4.0...v0.4.1
-[0.4.0]: https://github.com/MolecularFoundryCrucible/crucible-ingestion-worker/compare/v0.3.2...v0.4.0
-[0.3.2]: https://github.com/MolecularFoundryCrucible/crucible-ingestion-worker/compare/v0.3.1...v0.3.2
-[0.3.1]: https://github.com/MolecularFoundryCrucible/crucible-ingestion-worker/compare/v0.3.0...v0.3.1
-[0.3.0]: https://github.com/MolecularFoundryCrucible/crucible-ingestion-worker/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/MolecularFoundryCrucible/crucible-ingestion-worker/releases/tag/v0.2.0
+[Unreleased]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.4.2...v0.5.0
+[0.4.2]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.4.1...v0.4.2
+[0.4.1]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.3.2...v0.4.0
+[0.3.2]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.3.1...v0.3.2
+[0.3.1]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/MolecularFoundryCrucible/crucible-worker/releases/tag/v0.2.0
