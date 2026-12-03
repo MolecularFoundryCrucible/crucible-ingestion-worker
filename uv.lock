@@ -528,7 +528,7 @@ rga = [
 
 [[package]]
 name = "crucible-worker"
-version = "0.7.0"
+version = "0.7.1"
 source = { editable = "." }
 dependencies = [
     { name = "google-cloud-secret-manager" },
