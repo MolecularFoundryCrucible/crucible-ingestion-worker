@@ -339,12 +339,13 @@ def test_a_mount_wins_over_direct_reads(tmp_path, monkeypatch):
     assert statuses(client) == ["started", "complete"]
 
 
-def test_a_completed_request_is_not_run_again(tmp_path, monkeypatch):
+@pytest.mark.parametrize("status", ["complete", "failed"])
+def test_a_finished_request_is_not_run_again(tmp_path, monkeypatch, status):
     handler, client, _ = make_handler(tmp_path, monkeypatch)
-    client.ingestions.status = "complete"
+    client.ingestions.status = status
 
     def must_not_run(**k):
-        raise AssertionError("a completed request must not be parsed again")
+        raise AssertionError("a finished request must not be parsed again")
 
     monkeypatch.setattr(ingestion, "data_ingestion", must_not_run)
     ch = FakeChannel()
@@ -353,7 +354,7 @@ def test_a_completed_request_is_not_run_again(tmp_path, monkeypatch):
     assert ch.acked == [7] and ch.published == []
 
 
-@pytest.mark.parametrize("status", ["started", "failed", "not supported", "file not found"])
+@pytest.mark.parametrize("status", ["started", "not supported", "file not found"])
 def test_other_statuses_run_again(tmp_path, monkeypatch, status):
     (tmp_path / "MF1" / "_files").mkdir(parents=True)
     (tmp_path / "MF1" / "_files" / "abc").write_text("data")
@@ -385,29 +386,27 @@ def test_an_ingestor_only_another_live_worker_has_is_requeued_after_a_delay(tmp_
     assert client.ingestions.calls == []
 
 
-def test_a_job_no_other_worker_takes_runs_here_after_the_requeue_limit(tmp_path, monkeypatch):
-    (tmp_path / "MF1" / "_files").mkdir(parents=True)
-    (tmp_path / "MF1" / "_files" / "abc").write_text("data")
+@pytest.mark.parametrize("running", [["NewerIngestor"], []])
+def test_an_ingestor_no_other_worker_takes_fails(tmp_path, monkeypatch, running):
     handler, client, _ = make_handler(tmp_path, monkeypatch)
-    handler.live_ingestors = lambda: ["NewerIngestor"]
-    monkeypatch.setattr(ingestion, "data_ingestion", lambda **k: (None, None, False))
+    handler.live_ingestors = lambda: running
+    monkeypatch.setattr(ingestion, "data_ingestion", lambda **k: pytest.fail("must not run here"))
     ch = FakeChannel()
-    for _ in range(ingestion.MAX_REQUEUES + 1):
+    for _ in range(ingestion.MAX_REQUEUES + 1 if running else 1):
         handler(ch, Method(), None, body(ingestion_class="NewerIngestor")[1])
-    assert len(ch.nacked) == ingestion.MAX_REQUEUES
-    assert statuses(client) == ["started", "not supported"]
+    assert len(ch.nacked) == (ingestion.MAX_REQUEUES if running else 0)
+    assert statuses(client) == ["failed"]
 
 
 def _no_registration_endpoint():
     raise requests.exceptions.HTTPError("404")
 
 
-@pytest.mark.parametrize("live", [lambda: [], _no_registration_endpoint])
-def test_an_ingestor_no_live_worker_offers_runs_here_as_before(tmp_path, monkeypatch, live):
+def test_an_unknown_ingestor_runs_here_with_an_api_that_cannot_list_running_ones(tmp_path, monkeypatch):
     (tmp_path / "MF1" / "_files").mkdir(parents=True)
     (tmp_path / "MF1" / "_files" / "abc").write_text("data")
     handler, client, _ = make_handler(tmp_path, monkeypatch)
-    handler.live_ingestors = live
+    handler.live_ingestors = _no_registration_endpoint
     monkeypatch.setattr(ingestion, "data_ingestion", lambda **k: (None, None, False))
     ch = FakeChannel()
     handler(ch, Method(), None, body(ingestion_class="UnknownIngestor")[1])

@@ -23,6 +23,7 @@ MAX_FILE_RETRIES = 5
 MAX_INGEST_RETRIES = 5
 REQUEUE_DELAY = 10
 MAX_REQUEUES = 30
+FINISHED = ("complete", "failed")
 
 def ingestion_version() -> str:
     """The crucible-ingestion commit for a git install, else its package version."""
@@ -66,23 +67,29 @@ class Handler:
             give_up(ch, method, body, self.config)
             return
         reqid = message["reqid"]
-        if self._already_complete(reqid):
-            logger.info(f"Request {reqid} is already complete; acknowledging the redelivered job without running it")
+        if self._finished(reqid):
+            logger.info(f"Request {reqid} is already complete or failed; acknowledging the job without running it")
             ch.basic_ack(delivery_tag=method.delivery_tag)
             return
         requested = message.get("ingestion_class")
-        if requested and requested not in SELECTABLE and self._offered_elsewhere(requested):
+        if requested and requested not in SELECTABLE:
+            running = self._running_ingestors()
             count = self.requeues.get(reqid, 0)
-            if count < MAX_REQUEUES:
+            if running is not None and requested in running and count < MAX_REQUEUES:
                 if count == 0:
-                    logger.warning(f"Request {reqid} asks for {requested}, which this worker lacks but another live "
+                    logger.warning(f"Request {reqid} asks for {requested}, which this worker lacks but another running "
                                    f"worker offers; returning it to the queue")
                 self.requeues[reqid] = count + 1
                 self.sleep(REQUEUE_DELAY)
                 ch.basic_nack(delivery_tag=method.delivery_tag, requeue=True)
                 return
-            del self.requeues[reqid]
-            logger.warning(f"Request {reqid} for {requested} was not taken by another worker; running it here")
+            self.requeues.pop(reqid, None)
+            if running is not None:
+                logger.error(f"Request {reqid} asks for {requested}, which this worker lacks and no other worker took; "
+                             f"failing it")
+                self.client.ingestions.update(reqid, "failed", ingestion_githash=self.version)
+                give_up(ch, method, body, self.config)
+                return
         local_path, bucket = resolve_path(message["filename"], self.config.storage_mounts)
         remote = self.storage.locate(message["filename"]) if local_path is None else None
         if local_path is None and remote is None:
@@ -146,25 +153,25 @@ class Handler:
             self.client.ingestions.update(reqid, "failed", ingestion_githash=self.version, ingestion_class=ingestion_class)
             give_up(ch, method, body, self.config)
 
-    def _offered_elsewhere(self, ingestor: str) -> bool:
-        """Whether a live worker registered the ingestor; without an answer, run the job here as before."""
+    def _running_ingestors(self) -> Optional[set]:
+        """The ingestors running workers offer, or None from an API that cannot say (the job then runs here)."""
         try:
-            return ingestor in set(self.live_ingestors())
+            return set(self.live_ingestors())
         except Exception as err:
-            logger.debug(f"Could not read the live ingestors: {err}")
-            return False
+            logger.debug(f"Could not read the running ingestors: {err}")
+            return None
 
     def _fetch_live_ingestors(self) -> list:
-        response = requests.get(f"{self.config.api_url.rstrip('/')}/ingestors", timeout=10,
+        response = requests.get(f"{self.config.api_url.rstrip('/')}/ingestors/details", timeout=10,
                                 headers={"Authorization": f"Bearer {self.config.api_key}"})
         response.raise_for_status()
-        return response.json()
+        # Before API 4.3.0 every listed ingestor had a live worker and items carried no "running".
+        return [item["name"] for item in response.json() if item.get("running", True)]
 
-    def _already_complete(self, reqid) -> bool:
-        """Only a completed run has side effects worth guarding against (thumbnails are added again);
-        other statuses may be retried on purpose."""
+    def _finished(self, reqid) -> bool:
+        """A completed request would add its thumbnails again; a failed one may have been retired by the API."""
         try:
-            return self.client.ingestions.get(reqid).get("status") == "complete"
+            return self.client.ingestions.get(reqid).get("status") in FINISHED
         except Exception as err:
             logger.warning(f"Could not look up request {reqid}, running it: {err}")
             return False

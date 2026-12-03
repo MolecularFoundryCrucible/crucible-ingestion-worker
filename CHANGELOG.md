@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- Upgrade crucible-api to 4.3.0 before setting `WORKER_DEPLOYMENT`.
+
+### Added
+
+- `WORKER_DEPLOYMENT` and `WORKER_SCALES_TO_ZERO` register the worker under a deployment that the API keeps while it has no pods; needs crucible-api 4.3.0.
+- `python -m crucible_worker register` declares a deployment once without consuming, for a deployment at zero replicas.
+
+### Changed
+
+- A job whose ingestion request is already `failed`, for example retired by the API, is acknowledged without running, as a `complete` one already was.
+- An ingestion job naming an ingestor this worker lacks is failed when no other running worker offers it, instead of falling back to automatic selection.
+
 ### Fixed
 
 - The postprocessing worker logs at `LOG_LEVEL` (INFO by default); it logged only warnings.

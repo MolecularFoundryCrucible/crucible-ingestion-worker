@@ -24,7 +24,7 @@ Each image installs one handler's library as an extra, so the two libraries neve
 
 **One queue per process.** Each Deployment consumes one queue: ingestion tiers differ only in queue and resources, and each pipeline gets its own Deployment sized for it. A postprocessing worker advertises and runs only its queue's pipeline.
 
-**Redelivery.** A job can run twice. The worker skips an ingestion request already `complete` and a postprocessing run already `completed` or `failed`. Pipelines must be safe to repeat; crucible-ingestion is partly so (child datasets and metadata are de-duplicated, thumbnails are not).
+**Redelivery.** A job can run twice. The worker skips an ingestion request already `complete` or `failed` and a postprocessing run already `completed` or `failed`, so work the API retired never runs. Pipelines must be safe to repeat; crucible-ingestion is partly so (child datasets and metadata are de-duplicated, thumbnails are not).
 
 **Storage.** The worker never writes to storage. It reads a mounted directory in place, or downloads from GCS or S3 under its own identity. Direct reads use `obstore`, one compiled library for both stores; `gcsfs`, `s3fs` and boto3 were rejected because botocore pins `python-dateutil` below 3, which would downgrade the parsers' environment. Credentials may reach more than a mount does, so direct reads are limited to `STORAGE_BUCKETS`.
 

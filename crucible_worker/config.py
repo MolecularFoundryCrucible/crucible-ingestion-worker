@@ -37,6 +37,8 @@ def _read_secret_manager(version_path: str) -> str:
 @dataclass(frozen=True)
 class Config:
     worker_kind: str
+    deployment: Optional[str]
+    scales_to_zero: bool
     api_url: str
     api_key: str = field(repr=False)
     rabbitmq_host: str
@@ -80,6 +82,13 @@ def _integer(env: Mapping[str, str], name: str, default: int) -> int:
         return int(raw)
     except ValueError:
         raise ConfigError(f"{name} must be an integer, got {raw!r}") from None
+
+
+def _boolean(env: Mapping[str, str], name: str) -> bool:
+    raw = (env.get(name) or "false").lower()
+    if raw not in ("true", "false"):
+        raise ConfigError(f"{name} must be 'true' or 'false', got {raw!r}")
+    return raw == "true"
 
 
 def _storage_mounts(env: Mapping[str, str]) -> dict:
@@ -130,6 +139,8 @@ def load_config(env: Mapping[str, str] = os.environ) -> Config:
         raise ConfigError("Give S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY together, or neither to use the platform's credentials")
     return Config(
         worker_kind=worker_kind,
+        deployment=env.get("WORKER_DEPLOYMENT") or None,
+        scales_to_zero=_boolean(env, "WORKER_SCALES_TO_ZERO"),
         api_url=_required(env, "CRUCIBLE_API_URL"),
         api_key=read_secret("CRUCIBLE_API_KEY", env),
         rabbitmq_host=_required(env, "RABBITMQ_HOST"),

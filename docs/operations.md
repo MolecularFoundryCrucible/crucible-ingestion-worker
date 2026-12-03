@@ -26,6 +26,8 @@ rabbitmqctl set_policy --apply-to queues ingestion '^crucible\.ingestion\.(small
 ```
 
 - Set `delivery-limit` explicitly; RabbitMQ 4 defaults it to 20. It catches a message that keeps crashing workers.
+- A `message-ttl` is optional. With scale to zero, keep it above the longest wait for a pod to start and drain the backlog, or waiting jobs are dead-lettered.
+- Delete the queue of a retired pipeline when you remove its deployment.
 - Set the broker's `consumer_timeout` above the slowest job, since a job is acknowledged only when it ends.
 
 `QUEUE_DECLARE=declare` is for brokers without these definitions: the worker declares `QUEUE`, `FAILED_QUEUE` and `NOT_SUPPORTED_QUEUE` as transient queues and copies failed jobs itself. RabbitMQ 4 refuses transient queues.
@@ -47,7 +49,18 @@ At startup the worker sends `PUT /workers/{hostname}` with its kind, its capabil
 - The hostname is the worker id. On Kubernetes it is the pod name; elsewhere give each container a distinct hostname.
 - `CRUCIBLE_API_KEY` must belong to a service account; a postprocessing worker's needs the platform admin role.
 - Jobs never wait on registration. An API without the endpoint is retried quietly; any other refusal is logged once.
-- An ingestion job for an ingestor this worker lacks, but another live worker offers, is requeued every 10 s, up to 30 times per worker, then run here.
+
+### Deployments and scale to zero
+
+With crucible-api 4.3.0 or later (an older API refuses the registration), set `WORKER_DEPLOYMENT` (on Kubernetes, the Deployment's name) and the API keeps what the deployment declares after its pods are gone. Set `WORKER_SCALES_TO_ZERO=true` on a deployment that scales to zero, so the API accepts its work with no pod running.
+
+A deployment at zero replicas starts no pod when upgraded, so run `python -m crucible_worker register` after each deploy, with the same image and environment, for example as a post-upgrade hook Job. It registers once, removes its own pod entry and exits non-zero if the API refused it. A Compose deployment needs no hook.
+
+Remove a decommissioned deployment from the API with `DELETE /workers/deployments/{name}`.
+
+### Ingestors a worker lacks
+
+An ingestion job that names an ingestor this worker lacks is requeued every 10 s, up to 30 times per worker, while another running worker offers it. Otherwise the request is marked `failed` and dead-lettered. With an API that cannot list running ingestors, the job runs here as before.
 
 ## Postprocessing runs
 

@@ -18,6 +18,8 @@ Environment variables only. A secret can also be given as `<NAME>_FILE` (path to
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `WORKER_KIND` | set by image | `ingestion` or `postprocessing` |
+| `WORKER_DEPLOYMENT` | empty | Deployment the worker registers under |
+| `WORKER_SCALES_TO_ZERO` | `false` | `true` if the deployment scales to zero replicas |
 | `CRUCIBLE_API_URL` | required | API base URL |
 | `CRUCIBLE_API_KEY` | required, secret | Service account key; admin role for postprocessing |
 | `RABBITMQ_HOST` | required | Broker host |

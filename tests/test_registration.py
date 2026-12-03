@@ -3,6 +3,7 @@ import logging
 import requests
 
 from crucible_worker.config import load_config
+from crucible_worker import runtime
 from crucible_worker.registration import DEFAULT_HEARTBEAT, Registration
 
 CONFIG = load_config({"WORKER_KIND": "ingestion", "CRUCIBLE_API_URL": "https://crucible.example/api/v4/", "CRUCIBLE_API_KEY": "k",
@@ -73,3 +74,21 @@ def test_deregistration_is_retried_then_reported(caplog, monkeypatch):
         registration.stop().join()
     assert [c[0] for c in session.calls] == ["DELETE"] * 3
     assert "Deregistration failed (503" in caplog.text
+
+
+class Handler:
+    kind, package_version = "ingestion", "2"
+
+    def capabilities(self):
+        return [{"name": "AFMIngestor"}]
+
+
+def test_register_declares_the_deployment_once_then_removes_its_pod():
+    config = load_config({**{"WORKER_KIND": "ingestion", "CRUCIBLE_API_URL": "u", "CRUCIBLE_API_KEY": "k",
+                             "RABBITMQ_HOST": "h", "RABBITMQ_PASSWORD": "pw", "QUEUE": "q"},
+                          "WORKER_DEPLOYMENT": "ingestion-small", "WORKER_SCALES_TO_ZERO": "true"})
+    session = Session(Response(200, {}))
+    assert runtime.register(config, Handler(), session=session) == 0
+    assert [c[0] for c in session.calls] == ["PUT", "DELETE"]
+    assert session.calls[0][2]["deployment"] == "ingestion-small" and session.calls[0][2]["scales_to_zero"] is True
+    assert runtime.register(config, Handler(), session=Session(Response(403, "no"))) == 1
