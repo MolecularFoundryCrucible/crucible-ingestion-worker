@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-03
+
+Rigaku XRD-120 and SRI GC-EC ingestion. crucible-ingestion 0.3.7, crucible-postprocessing 0.1.0.
+
+### Added
+
+- Ingestion of Rigaku SmartLab XRD-120 `.ras` files (`RigakuSmartLab120Ingestor`) and SRI PeakSimple GC-EC control files and chromatograms (`GCControlFileIngestor`, `GCChromatogramIngestor`).
+
 ## [0.7.0] - 2026-12-02
 
 Renamed to crucible-worker, with a postprocessing worker beside the ingestion worker. crucible-ingestion 0.3.6, crucible-postprocessing 0.1.0.
@@ -137,7 +145,8 @@ First release as `crucible-ingestion-worker`: generic configuration, threaded jo
 - Unreadable or crashing messages move to the failed queue.
 - Images on ghcr from version tags, with the crucible-ingestion version in the label `gov.lbl.crucible.ingestion.version`; `CRUCIBLE_INGESTION_SPEC` builds against another crucible-ingestion.
 
-[Unreleased]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.4.2...v0.5.0
