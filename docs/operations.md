@@ -88,4 +88,4 @@ A redelivered message can run an open run again, so pipelines must be safe to re
 
 - Shutdown: on SIGTERM the worker deregisters, stops consuming and lets the running job finish within `SHUTDOWN_TIMEOUT`. Set `terminationGracePeriodSeconds` above it, and above the slowest job you want to finish rather than redeliver.
 - Scaling: workers idle at low CPU while waiting on I/O, so scale on queue length (KEDA's RabbitMQ scaler), not CPU. With `PREFETCH_COUNT=1`, queue length per replica measures the backlog.
-- Root filesystem: can be read-only if `/tmp` is writable.
+- Root filesystem: can be read-only if `/tmp` is writable. To keep downloads off a RAM-backed `/tmp`, mount a volume at `/work` (empty, owned by uid 10001 in the image) and set `WORK_DIR=/work`.

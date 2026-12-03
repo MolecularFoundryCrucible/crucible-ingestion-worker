@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `WORKER_DEPLOYMENT` and `WORKER_SCALES_TO_ZERO` register the worker under a deployment that the API keeps while it has no pods; needs crucible-api 4.3.0.
 - `python -m crucible_worker register` declares a deployment once without consuming, for a deployment at zero replicas.
+- An empty `/work` owned by the worker in both images, for a volume to use as `WORK_DIR` with a read-only root filesystem.
 
 ### Changed
 
