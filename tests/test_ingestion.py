@@ -385,29 +385,27 @@ def test_an_ingestor_only_another_live_worker_has_is_requeued_after_a_delay(tmp_
     assert client.ingestions.calls == []
 
 
-def test_a_job_no_other_worker_takes_runs_here_after_the_requeue_limit(tmp_path, monkeypatch):
-    (tmp_path / "MF1" / "_files").mkdir(parents=True)
-    (tmp_path / "MF1" / "_files" / "abc").write_text("data")
+@pytest.mark.parametrize("running", [["NewerIngestor"], []])
+def test_an_ingestor_no_other_worker_takes_fails(tmp_path, monkeypatch, running):
     handler, client, _ = make_handler(tmp_path, monkeypatch)
-    handler.live_ingestors = lambda: ["NewerIngestor"]
-    monkeypatch.setattr(ingestion, "data_ingestion", lambda **k: (None, None, False))
+    handler.live_ingestors = lambda: running
+    monkeypatch.setattr(ingestion, "data_ingestion", lambda **k: pytest.fail("must not run here"))
     ch = FakeChannel()
-    for _ in range(ingestion.MAX_REQUEUES + 1):
+    for _ in range(ingestion.MAX_REQUEUES + 1 if running else 1):
         handler(ch, Method(), None, body(ingestion_class="NewerIngestor")[1])
-    assert len(ch.nacked) == ingestion.MAX_REQUEUES
-    assert statuses(client) == ["started", "not supported"]
+    assert len(ch.nacked) == (ingestion.MAX_REQUEUES if running else 0)
+    assert statuses(client) == ["failed"]
 
 
 def _no_registration_endpoint():
     raise requests.exceptions.HTTPError("404")
 
 
-@pytest.mark.parametrize("live", [lambda: [], _no_registration_endpoint])
-def test_an_ingestor_no_live_worker_offers_runs_here_as_before(tmp_path, monkeypatch, live):
+def test_an_unknown_ingestor_runs_here_with_an_api_that_cannot_list_running_ones(tmp_path, monkeypatch):
     (tmp_path / "MF1" / "_files").mkdir(parents=True)
     (tmp_path / "MF1" / "_files" / "abc").write_text("data")
     handler, client, _ = make_handler(tmp_path, monkeypatch)
-    handler.live_ingestors = live
+    handler.live_ingestors = _no_registration_endpoint
     monkeypatch.setattr(ingestion, "data_ingestion", lambda **k: (None, None, False))
     ch = FakeChannel()
     handler(ch, Method(), None, body(ingestion_class="UnknownIngestor")[1])

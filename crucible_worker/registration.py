@@ -16,11 +16,14 @@ DEREGISTER_BACKOFF = (0.5, 1)
 
 
 def registration_body(config, handler) -> dict:
-    return {"kind": handler.kind,
+    body = {"kind": handler.kind,
             "capabilities": handler.capabilities(),
             "buckets": sorted(set(config.storage_buckets) | set(config.storage_mounts)),
             "worker_version": version("crucible-worker"),
             "package_version": handler.package_version}
+    if config.deployment:
+        body.update(deployment=config.deployment, scales_to_zero=config.scales_to_zero)
+    return body
 
 
 class Registration:
@@ -39,6 +42,7 @@ class Registration:
         self.lock = threading.Lock()
         self.last_status = None
         self.reported_ignored = False
+        self.accepted = False
 
     def register(self) -> float:
         """One registration call; returns the seconds until the next."""
@@ -48,6 +52,7 @@ class Registration:
             if not response.ok:
                 self._log_refusal(status, response.text[:200])
                 return DEFAULT_HEARTBEAT
+            self.accepted = True
             data = response.json()
             heartbeat = data.get("heartbeat_seconds") or DEFAULT_HEARTBEAT
             ignored = data.get("ignored") or []

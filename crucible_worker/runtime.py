@@ -3,6 +3,7 @@ import importlib
 import logging
 import os
 import signal
+import sys
 import threading
 import time
 from pathlib import Path
@@ -132,13 +133,29 @@ def connect(config: Config):
 
 
 
-def main(env=os.environ) -> None:
+def register(config, handler, session=None) -> int:
+    """Declares the deployment's capabilities once, without consuming, for a deployment at zero replicas."""
+    if not config.deployment:
+        logger.error("WORKER_DEPLOYMENT is required to register a deployment")
+        return 1
+    registration = Registration(config, registration_body(config, handler), session=session)
+    registration.register()
+    registration.stop().join()
+    return 0 if registration.accepted else 1
+
+
+def main(env=os.environ, argv=None) -> None:
     from crucible import CrucibleClient
 
+    argv = sys.argv[1:] if argv is None else argv
+    if argv not in ([], ["register"]):
+        raise SystemExit(f"Usage: python -m crucible_worker [register]; got {' '.join(argv)}")
     config = load_config(env)
     logging.basicConfig(level=config.log_level)
     client = CrucibleClient(api_url=config.api_url, api_key=config.api_key)
     handler = importlib.import_module(HANDLERS[config.worker_kind]).Handler(config, client)
+    if argv == ["register"]:
+        raise SystemExit(register(config, handler))
     try:
         connection, channel = connect(config)
     except QueueMissing as err:
