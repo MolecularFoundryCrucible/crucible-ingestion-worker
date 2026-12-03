@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-03
+
+Thumbnails for Bio-Logic EC-Lab files by technique. crucible-ingestion 0.3.8, crucible-postprocessing 0.1.0.
+
+### Changed
+
+- Bio-Logic `.mpt` ingestion draws thumbnails by technique (current and potential vs time, current vs potential by cycle, or a Nyquist plot) and replaces them on re-ingestion.
+
 ## [0.8.0] - 2026-12-03
 
 Registration under deployments for scale to zero, retired work skipped, and postprocessing logs at INFO. crucible-ingestion 0.3.7, crucible-postprocessing 0.1.0.
@@ -168,7 +176,8 @@ First release as `crucible-ingestion-worker`: generic configuration, threaded jo
 - Unreadable or crashing messages move to the failed queue.
 - Images on ghcr from version tags, with the crucible-ingestion version in the label `gov.lbl.crucible.ingestion.version`; `CRUCIBLE_INGESTION_SPEC` builds against another crucible-ingestion.
 
-[Unreleased]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/MolecularFoundryCrucible/crucible-worker/compare/v0.6.0...v0.7.0
