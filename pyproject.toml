@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-ingestion = ["crucible-ingestion==0.3.7"]
+ingestion = ["crucible-ingestion==0.3.8"]
 postprocessing = ["crucible-postprocessing[rga,carrier,insitu]==0.1.0"]
 
 [project.urls]
