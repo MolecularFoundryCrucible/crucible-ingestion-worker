@@ -136,7 +136,7 @@ def main(env=os.environ) -> None:
     from crucible import CrucibleClient
 
     config = load_config(env)
-    logging.getLogger().setLevel(config.log_level)
+    logging.basicConfig(level=config.log_level)
     client = CrucibleClient(api_url=config.api_url, api_key=config.api_key)
     handler = importlib.import_module(HANDLERS[config.worker_kind]).Handler(config, client)
     try:

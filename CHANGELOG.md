@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- The postprocessing worker logs at `LOG_LEVEL` (INFO by default); it logged only warnings.
+
 ## [0.7.1] - 2026-12-03
 
 Rigaku XRD-120 and SRI GC-EC ingestion. crucible-ingestion 0.3.7, crucible-postprocessing 0.1.0.
