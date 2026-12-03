@@ -52,7 +52,7 @@ At startup the worker sends `PUT /workers/{hostname}` with its kind, its capabil
 
 ### Deployments and scale to zero
 
-With crucible-api 4.3.0 or later, set `WORKER_DEPLOYMENT` (on Kubernetes, the Deployment's name) and the API keeps what the deployment declares after its pods are gone. Set `WORKER_SCALES_TO_ZERO=true` on a deployment that scales to zero, so the API accepts its work with no pod running.
+With crucible-api 4.3.0 or later (an older API refuses the registration), set `WORKER_DEPLOYMENT` (on Kubernetes, the Deployment's name) and the API keeps what the deployment declares after its pods are gone. Set `WORKER_SCALES_TO_ZERO=true` on a deployment that scales to zero, so the API accepts its work with no pod running.
 
 A deployment at zero replicas starts no pod when upgraded, so run `python -m crucible_worker register` after each deploy, with the same image and environment, for example as a post-upgrade hook Job. It registers once, removes its own pod entry and exits non-zero if the API refused it. A Compose deployment needs no hook.
 

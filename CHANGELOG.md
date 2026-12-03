@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- Upgrade crucible-api to 4.3.0 before setting `WORKER_DEPLOYMENT`.
+
 ### Added
 
 - `WORKER_DEPLOYMENT` and `WORKER_SCALES_TO_ZERO` register the worker under a deployment that the API keeps while it has no pods; needs crucible-api 4.3.0.
