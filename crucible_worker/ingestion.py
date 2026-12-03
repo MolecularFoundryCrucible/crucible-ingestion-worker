@@ -23,6 +23,7 @@ MAX_FILE_RETRIES = 5
 MAX_INGEST_RETRIES = 5
 REQUEUE_DELAY = 10
 MAX_REQUEUES = 30
+FINISHED = ("complete", "failed")
 
 def ingestion_version() -> str:
     """The crucible-ingestion commit for a git install, else its package version."""
@@ -66,8 +67,8 @@ class Handler:
             give_up(ch, method, body, self.config)
             return
         reqid = message["reqid"]
-        if self._already_complete(reqid):
-            logger.info(f"Request {reqid} is already complete; acknowledging the redelivered job without running it")
+        if self._finished(reqid):
+            logger.info(f"Request {reqid} is already complete or failed; acknowledging the job without running it")
             ch.basic_ack(delivery_tag=method.delivery_tag)
             return
         requested = message.get("ingestion_class")
@@ -167,11 +168,10 @@ class Handler:
         # Before API 4.3.0 every listed ingestor had a live worker and items carried no "running".
         return [item["name"] for item in response.json() if item.get("running", True)]
 
-    def _already_complete(self, reqid) -> bool:
-        """Only a completed run has side effects worth guarding against (thumbnails are added again);
-        other statuses may be retried on purpose."""
+    def _finished(self, reqid) -> bool:
+        """A completed request would add its thumbnails again; a failed one may have been retired by the API."""
         try:
-            return self.client.ingestions.get(reqid).get("status") == "complete"
+            return self.client.ingestions.get(reqid).get("status") in FINISHED
         except Exception as err:
             logger.warning(f"Could not look up request {reqid}, running it: {err}")
             return False

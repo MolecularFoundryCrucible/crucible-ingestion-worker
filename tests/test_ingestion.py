@@ -339,12 +339,13 @@ def test_a_mount_wins_over_direct_reads(tmp_path, monkeypatch):
     assert statuses(client) == ["started", "complete"]
 
 
-def test_a_completed_request_is_not_run_again(tmp_path, monkeypatch):
+@pytest.mark.parametrize("status", ["complete", "failed"])
+def test_a_finished_request_is_not_run_again(tmp_path, monkeypatch, status):
     handler, client, _ = make_handler(tmp_path, monkeypatch)
-    client.ingestions.status = "complete"
+    client.ingestions.status = status
 
     def must_not_run(**k):
-        raise AssertionError("a completed request must not be parsed again")
+        raise AssertionError("a finished request must not be parsed again")
 
     monkeypatch.setattr(ingestion, "data_ingestion", must_not_run)
     ch = FakeChannel()
@@ -353,7 +354,7 @@ def test_a_completed_request_is_not_run_again(tmp_path, monkeypatch):
     assert ch.acked == [7] and ch.published == []
 
 
-@pytest.mark.parametrize("status", ["started", "failed", "not supported", "file not found"])
+@pytest.mark.parametrize("status", ["started", "not supported", "file not found"])
 def test_other_statuses_run_again(tmp_path, monkeypatch, status):
     (tmp_path / "MF1" / "_files").mkdir(parents=True)
     (tmp_path / "MF1" / "_files" / "abc").write_text("data")

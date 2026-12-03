@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- A job whose ingestion request is already `failed`, for example retired by the API, is acknowledged without running, as a `complete` one already was.
 - An ingestion job naming an ingestor this worker lacks is failed when no other running worker offers it, instead of falling back to automatic selection.
 
 ### Fixed
