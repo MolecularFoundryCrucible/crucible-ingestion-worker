@@ -5,7 +5,7 @@ Consumes jobs a [Crucible API](https://github.com/MolecularFoundryCrucible/cruci
 - `ingestion` runs [crucible-ingestion](https://github.com/MolecularFoundryCrucible/crucible-ingestion) parsers on an uploaded file.
 - `postprocessing` runs a [crucible-postprocessing](https://github.com/MolecularFoundryCrucible/crucible-postprocessing) pipeline on a dataset.
 
-The worker reads files from storage and writes results only through the API. Design: [docs/design.md](docs/design.md). Changes: [CHANGELOG.md](CHANGELOG.md).
+The worker reads files from storage and writes results only through the API. Running it: [docs/operations.md](docs/operations.md). Design: [docs/design.md](docs/design.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## Images
 
@@ -49,9 +49,7 @@ A file is read from a mount in `STORAGE_MOUNTS` if one covers its bucket, otherw
 
 ## Queues
 
-Each image ships RabbitMQ definitions under `/usr/share/crucible/rabbitmq/`: [`50-crucible-worker-ingestion.json`](rabbitmq/50-crucible-worker-ingestion.json) and [`50-crucible-worker-postprocessing.json`](rabbitmq/50-crucible-worker-postprocessing.json). They declare the quorum queues, their `.failed` dead-letter queues and dead-letter exchanges, and load after crucible-api's `10-crucible-api.json`. With `QUEUE_DECLARE=passive` a failed job is reported to the API and dead-lettered by the broker; set the queues' `delivery-limit` and the broker's `consumer_timeout` above the slowest job.
-
-A postprocessing worker on `crucible.postprocessing.<key>` runs only that pipeline, so each pipeline gets its own Deployment.
+Each image ships RabbitMQ definitions for its quorum queues and dead-lettering under `/usr/share/crucible/rabbitmq/` ([ingestion](rabbitmq/50-crucible-worker-ingestion.json), [postprocessing](rabbitmq/50-crucible-worker-postprocessing.json)). Load them after crucible-api's and set `QUEUE_DECLARE=passive`; [docs/operations.md](docs/operations.md#queues) has the policy to apply.
 
 ## Running
 
@@ -67,7 +65,7 @@ docker run -d --restart unless-stopped \
   ghcr.io/molecularfoundrycrucible/crucible-worker-ingestion:X.Y.Z
 ```
 
-The worker exits when it loses the broker; run it under a restart policy. On Kubernetes, probe liveness with the age of `HEALTH_FILE` and set the termination grace period above `SHUTDOWN_TIMEOUT`.
+The worker exits when it loses the broker; run it under a restart policy. For Kubernetes, see [docs/operations.md](docs/operations.md#kubernetes).
 
 ## Development
 

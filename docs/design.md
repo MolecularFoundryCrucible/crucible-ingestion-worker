@@ -1,189 +1,53 @@
-# crucible-worker: design
+# Design
 
-Status: accepted, 2026-11-13. Migration steps 1 and 2 and the direct reads of step 3 are released; the rest is planned (see Migration). The [README](../README.md) documents current behavior and settings; this page records the design and why.
+Why the worker is built the way it is. How to run it: [operations.md](operations.md).
 
-## Purpose
+## Scope
 
-The worker is the Crucible component that runs the jobs the API queues on RabbitMQ. An ingestion job turns an uploaded file into dataset metadata: the worker reads the file, runs the matching parser from the `crucible-ingestion` library, writes the result to the dataset through the API, and reports the job's status. A postprocessing job runs a pipeline from the `crucible-postprocessing` library on a dataset and reports the run's status. Both kinds run on one runtime; each image bundles one library.
+The worker runs the jobs a Crucible API queues in RabbitMQ: ingestion (a crucible-ingestion parser on an uploaded file) and postprocessing (a crucible-postprocessing pipeline on a dataset). It is a generic component of any Crucible deployment, on any storage the API supports, on one Docker host or on Kubernetes. Site configuration, the Molecular Foundry's included, lives in each site's deployment, never here.
 
-It must be a generic, versioned component of a Crucible deployment, like the API and the Hub: anyone can run it next to their own Crucible, on any storage the API supports (S3-compatible stores such as SeaweedFS, or Google Cloud Storage), on a single Docker host or on Kubernetes. Site-specific configuration (the Molecular Foundry's included) lives in each site's deployment, never in this repository.
+Out of scope: the job contract (the API owns it), RabbitMQ itself, a Helm chart, and a shared runtime library.
 
-## Goals
+## Layout
 
-- Runs against any Crucible API and any storage backend the API supports, with no cloud SDK required.
-- Reads files fast, and only the parts a parser needs, whether they come from a local path, a mounted directory or a signed link, through one code path.
-- Survives long jobs, crashes and redeliveries without losing or silently repeating work.
-- Configured entirely through environment variables and secret files; a quick start that a lab can follow in minutes.
-- Published as a versioned image built on a pinned `crucible-ingestion` release.
+- `runtime.py`: connection, queue check, consume loop, acknowledgement, dead-lettering, health file, shutdown.
+- `registration.py`, `storage.py`, `config.py`: shared by both kinds.
+- `ingestion.py`, `postprocessing.py`: one `Handler` per kind, chosen by `WORKER_KIND`.
 
-## Non-goals
+Each image installs one handler's library as an extra, so the two libraries never share an environment. Libraries do the work and never touch the broker.
 
-- A shared runtime library. The runtime lives only in this repository; libraries such as crucible-ingestion and crucible-postprocessing provide the work and never touch the broker (see Multiple workers).
-- A Helm chart. The image, a Docker Compose overlay and an example Kubernetes manifest are enough to start.
-- Owning the job contract, the queue topology or RabbitMQ itself. The API produces the jobs and owns their contract; RabbitMQ is third-party infrastructure.
+## Decisions
 
-## How it works today, and what changes
+**Messaging.** Each job runs in a thread so the connection keeps sending heartbeats; a long job inside the callback would let the broker drop the connection and redeliver the message mid-job (pika issue #418). The worker acknowledges only after the final status reaches the API, and holds one job at a time (`prefetch_count=1`) so idle replicas get the next one.
 
-The current code (about 330 lines) works for the Foundry but is tied to it:
+**Queues.** Quorum queues with a delivery limit and at-least-once dead-lettering, so a message that keeps crashing workers is parked instead of looping. Topology comes from definitions each component ships (the API its exchanges, the worker its queues), tunables from deployment policies, and the worker declares passively. The queue names are new so a broker can cut over beside the old classic queues, whose type cannot change in place.
 
-- Foundry names are hardcoded: the `crucible-uploads` bucket mapped to `/mnt/gcs`, `mf-storage-prod` as the default bucket mount, the RabbitMQ user `admin`, and Secret Manager paths such as `crucible_admin_apikey/versions/4`.
-- Google Cloud is required at import: `google.cloud.storage` checks that files exist, and secrets fall back to Secret Manager.
-- The job runs inside the RabbitMQ callback on a `BlockingConnection` with a 60-second heartbeat. A job that blocks longer than the heartbeat timeout stops heartbeats, so the broker can close the connection and redeliver the message while it is still being processed (pika issue #418). No such drop appears in the last 30 days of the Foundry's logs, so today's jobs are short enough; it is a latent risk that remote reads, which make jobs longer, would make real.
-- `prefetch_count=10` with one job at a time means one pod can hold ten waiting messages while other pods sit idle, which defeats scaling.
-- Failures are copied by hand to `ingestion-<suffix>-failed` on classic queues; a message that crashes the worker is redelivered without limit.
-- Upgrades re-resolve the library from git `main` and redeploy automatically.
+**One queue per process.** Each Deployment consumes one queue: ingestion tiers differ only in queue and resources, and each pipeline gets its own Deployment sized for it. A postprocessing worker advertises and runs only its queue's pipeline.
 
-## Architecture
+**Redelivery.** A job can run twice. The worker skips an ingestion request already `complete` and a postprocessing run already `completed` or `failed`. Pipelines must be safe to repeat; crucible-ingestion is partly so (child datasets and metadata are de-duplicated, thumbnails are not).
 
-```
-            publishes jobs                    consumes jobs
-Crucible API ------------> RabbitMQ <------------------- crucible-worker           
-     ^                    (third party)                     |   |
-     |  status updates, dataset metadata, download links    |   |  reads files
-     +------------------------------------------------------+   v
-                                              local path, mounted directory, or a
-                                              signed link, read through fsspec
-```
+**Storage.** The worker never writes to storage. It reads a mounted directory in place, or downloads from GCS or S3 under its own identity. Direct reads use `obstore`, one compiled library for both stores; `gcsfs`, `s3fs` and boto3 were rejected because botocore pins `python-dateutil` below 3, which would downgrade the parsers' environment. Credentials may reach more than a mount does, so direct reads are limited to `STORAGE_BUCKETS`.
 
-- The API decides which queue a job goes to (`ingestion-<suffix>-<tier>`, tiers by file size: small under 0.5 GiB, medium under 3 GiB, large above) and records each job as an ingestion request.
-- Each worker deployment consumes one queue. The size tiers are separate deployments of the same image, differing only in queue name and resources.
+**Configuration.** Environment variables only, with each secret given as a value, a file or a Google Secret Manager version. No bucket, secret or host of any site is in the code.
 
-## The job contract
+**Registration.** The worker registers what it can run (`PUT /workers/{hostname}`), so the API lists only what live workers offer. It is advisory: jobs never wait on it.
 
-The API owns the contract and documents it; the worker implements it. Today's message:
+**Images.** The tag is the worker's version; the bundled library's version is a label and is logged at startup. Builds install the library locked in `uv.lock`, so a tag is reproducible. Library updates are reviewed Dependabot bumps. There is no `:latest`; deployments pin a digest.
 
-| Field | Meaning |
-| --- | --- |
-| `reqid` | Ingestion request ID; the worker updates its status |
-| `dsid` | Dataset that receives the metadata |
-| `filename` | Storage path of the file, `<bucket>/<key>` |
-| `storage_generation` | Object generation, when the backend has one |
-| `file_name` | Original file name |
-| `ingestion_class` | Requested ingestor, or empty for automatic choice |
+## Postprocessing interface
 
-Production on API 3.3.1 publishes the same shape (`files.py` at commit `b5fa0e5`); a real message looks like `filename: mf-storage-prod/<dataset>/_files/<id>` with `storage_generation`, `file_name`, `reqid`, `dsid` and `ingestion_class`.
+crucible-postprocessing provides:
 
-Proposed additions on the API side: `file_mfid` (needed to request a download link), and a `contract_version` so a worker can refuse a message it does not understand.
+- `capabilities()`: the installed pipelines, as `{name, description, parameters_schema}`.
+- `get_pipeline(name)`: the pipeline callable, or `None`.
+- `RunContext`: the run id, dataset, pipeline, parameters, requester, an API client, a scratch `work_dir`, and `local_file(file_name)`, which the worker backs with its storage access.
 
-The worker also publishes unsupported files to a shared `not-supported` queue with no environment suffix, so environments sharing a broker share that queue. The API already records the `not supported` status, so the proposal is to stop publishing there (or suffix it if anything consumes it).
+A pipeline raises to fail.
 
-Status flow, reported through the API: `started`, then one of `complete`, `failed`, `not supported`, `file not found`. The worker records the `crucible-ingestion` version it ran.
+## Planned
 
-## File access
-
-There is one code path. The worker turns each job into a file reference and hands it to the ingestor; the ingestor reads it through fsspec, which treats local paths, mounted directories and remote URLs alike. What differs between deployments is only how the worker builds the reference:
-
-1. If `STORAGE_MOUNTS` maps the job's bucket to a directory, the reference is that local path. The deployment provides the mount: the Cloud Storage FUSE CSI driver on GKE, the Mountpoint for Amazon S3 CSI driver on other Kubernetes, a host mount (rclone, s3fs, or the store's own FUSE mount) bind-mounted on a single Docker host, or a plain directory. The worker never mounts anything itself.
-2. Otherwise, if `STORAGE_BACKEND` is set and the job's bucket is listed in `STORAGE_BUCKETS`, the worker reads the object straight from the store under its own identity: Google Cloud Storage through Application Default Credentials (Workload Identity on GKE), or any S3-compatible store through `S3_ENDPOINT_URL` and a key (or the platform's credentials when no key is given). This is the standard pattern for a service on the same network as the store, and it works on a single host because nothing depends on the server's public address. The setting names match the API's, so a shared deployment hands the worker the same values. Reads use `obstore`, one compiled library for both stores with no Python dependencies; `gcsfs`/`s3fs` were rejected because botocore pins `python-dateutil` below 3, which would downgrade the parsers' environment, and boto3 has the same pin.
-3. Later, for a worker outside the store's network: a short-lived signed link from the API (`GET /files/{file_mfid}/download_link`). It needs no storage credentials, but a presigned URL is bound to the host it was signed for, so the server's public address must be a real name the worker can reach; a worker on the same host as a `localhost` installation cannot use it. Not implemented yet.
-
-The bucket allowlist matters for direct reads: a mount limits the worker to what is mounted, but store credentials may reach more, so the worker refuses any bucket not in `STORAGE_BUCKETS` (`file not found`, sent to the failed queue). A missing object is retried like a missing mounted file and ends as `file not found`; any other store error (credentials, endpoint, permissions) ends as `failed`. The object read is the current one: `storage_generation` is not pinned, as with mounts, because an S3 store may report an ETag rather than a version id there.
-
-Today a direct read downloads the whole object to a per-job directory under `WORK_DIR`, named after the basename of the original file name so parsers that check extensions keep working, and deletes it when the job ends, whatever the outcome. `WORK_DIR` therefore has to hold the largest file of the tier. Partial reads arrive with the ingestor input interface below. The target is:
-
-Reads are partial wherever the parser allows it: a parser that opens the reference as a file object reads only the byte ranges it needs, over HTTP range requests or through the mount, which matters because most ingestors read headers out of multi-gigabyte files. Parsers built on libraries that require a real path get one: a local reference is returned as is, and a remote one is downloaded once to `WORK_DIR` through fsspec's local cache and deleted after the job.
-
-Details the worker handles:
-
-- Backslashes in storage paths are normalized, and a path already under a configured directory is used as is, which covers older requests. The Foundry's current behavior is pure configuration: `{"crucible-uploads": "/mnt/gcs", "mf-storage-prod": "/mnt/gcs-prod"}`.
-- Signed links expire (one hour today); a longer job requests a fresh link and reopens. The worker passes the file size, known from the API, so fsspec does not need a `HEAD` request that a link signed for `GET` may refuse.
-- HTTP reads use fsspec's block cache, with a block size tuned for the scattered small reads HDF5 makes; without it, each read becomes its own request.
-- FUSE mounts cache metadata, so a just-uploaded file can appear late. The worker retries a missing file with backoff before reporting `file not found`, and the retry window must exceed the mount's metadata cache lifetime. Today the worker works around a stale cache with a GCS `exists()` call; the Foundry's volumes mount with only `implicit-dirs`, so gcsfuse's default metadata cache applies, while the current retries add up to about 30 seconds. Removing the GCS call therefore requires an explicit change in mf-crucible-deploy first: set the gcsfuse metadata cache lifetimes on the volumes in `crucible-prod/storage/` (checked against the gcsfuse documentation) and size the retry window to match. Signed links read the store directly and avoid the problem altogether.
-
-Whether the Foundry keeps its mounts or moves to signed links is decided by measurement: a header-only read of a large HDF5 file and a large DM file, signed link with block cache against gcsfuse. If they are comparable, the consumers can drop the production storage volumes, which also removes a cross-environment coupling.
-
-## Ingestor input interface (crucible-ingestion)
-
-Every ingestor accepts either a local path or a remote reference, so the same ingestor runs in local tests, in a local deployment, and against signed links in production. The base class gives ingestors two ways to read their input:
-
-- `open(mode="rb")`: a file object through fsspec. For a local path it is the local file; for a URL it reads byte ranges. Readers that accept file objects use this: h5py, PIL, plain file reads, JSON, YAML and XML, which cover most of the 29 ingestors (h5py appears 23 times, PIL 48 times, plain `open()` 67 times).
-- `local_path()`: a real filesystem path. A local path is returned unchanged; a remote reference is downloaded once and cached for the job. Readers that need a path use this: hyperspy, ncempy's DM and SER readers, aicspylibczi and gdstk.
-
-Ingestor selection already works from the original file name (`file_name`) rather than the storage key, since signed links and storage keys carry no extension. The change is backward compatible: an ingestor that still reads `self.file_to_upload` as a path keeps working through `local_path()`, at the cost of a full download for remote input, and ingestors move to `open()` one at a time, the heaviest readers (HDF5, images) first. Tests keep passing local paths, and a test fixture serving files over a local HTTP server covers the remote path. The library depends on `fsspec` with its HTTP support; `s3fs` and `gcsfs` stay optional extras for anyone who prefers direct bucket URLs.
-
-## Messaging reliability
-
-Following RabbitMQ's guidance and pika's documented pattern:
-
-- Manual acknowledgements, sent only after the final status update reaches the API.
-- `prefetch_count=1`, so each worker holds one job and idle workers get the next one.
-- The job runs in a worker thread; the connection thread keeps serving heartbeats and acknowledges through `add_callback_threadsafe`.
-- Quorum queues with a delivery limit and a dead-letter queue (`crucible.ingestion.<tier>.failed`, at-least-once dead-lettering), replacing the hand-copied failed queue. A message that keeps crashing the worker is parked for inspection instead of looping. The topology is declared by definitions each component ships (the API its exchanges, the worker its queues, bindings and dead-letter exchange), tunables are deployment policies, and the worker declares passively. The new names let a deployment cut over beside the old classic queues, since a queue's type cannot change in place.
-- Redelivery can run a job twice. The worker skips a request whose status is already final, which covers most redeliveries. A job interrupted mid-way stays `started` and runs again, and the library is only partly idempotent today: child datasets are de-duplicated by name and scientific metadata is merged (`overwrite=False`), but thumbnails are added again on every run, and keywords depend on whether the API de-duplicates them. Making reruns safe is a requirement on `crucible-ingestion` (skip existing thumbnails), not a property it has yet.
-
-## Configuration
-
-Configuration comes from environment variables. Each secret is given exactly one way: as a variable, as `<NAME>_FILE` pointing to a file (which suits Docker secrets, Kubernetes Secrets, and the GKE Secret Manager add-on), or as `<NAME>_VERSION` with a Google Secret Manager version path.
-
-The [README](../README.md#configuration) lists every variable.
-
-Nothing in the code names a Foundry bucket, secret or host. The password is a secret of its own rather than part of a URL, so the Foundry keeps using its existing `rabbitmq_default_pw` and `crucible_admin_apikey` secrets unchanged. Secret Manager stays available through `<NAME>_VERSION`, so the Foundry reads its secrets without the GKE add-on; other deployments use `_FILE`.
-
-## Image and versions
-
-- The image's harness version is its tag (`X.Y.Z`); the bundled `crucible-ingestion` version is an OCI label (`gov.lbl.crucible.ingestion.version`) and is logged at startup.
-- A default build installs the library version locked in `uv.lock`, from PyPI, so a tag is reproducible. The build argument `CRUCIBLE_INGESTION_SPEC` overrides it for custom builds (a pre-release, `git+...@main`, a fork); production runs default builds.
-- The library is pinned to an exact PyPI release in `pyproject.toml` and `uv.lock`.
-- Pinned `uv` version, a `.dockerignore`, and a non-root user.
-- Published to `ghcr.io/molecularfoundrycrucible/crucible-worker-ingestion` and `crucible-worker-postprocessing` by GitHub Actions on release tags (before 0.7.0, `crucible-ingestion-worker`), as `X.Y.Z` and `X.Y`; there is no `:latest`, and deployments pin a digest.
-- Library updates are reviewed version bumps (Dependabot's `uv` support, with `uv lock --check` in CI); the automatic re-pin-and-redeploy chain is removed.
-
-## Operations
-
-- Shutdown: on SIGTERM the worker stops consuming, lets the running job finish within a timeout shorter than the orchestrator's grace period, and acknowledges or requeues it. Long jobs need a long grace period (minutes, not the default 30 seconds).
-- Health: the worker touches a heartbeat file while connected and making progress; a liveness probe checks the file's age with a built-in shell test, so the probe needs no extra binaries.
-- Scaling: queue workers sit at low CPU while waiting on I/O, so CPU-based autoscaling can leave a backlog growing. Deployments should scale on queue length (for example KEDA's RabbitMQ scaler on Kubernetes). With `prefetch_count=1`, queue length per replica is a direct measure of backlog.
-- Resources: tiers differ in memory and in `WORK_DIR` scratch disk, which must hold the largest file of the tier for path-only parsers reading remote input.
-
-## Local deployment
-
-The README leads with a quick start in the style of crucible-api's `deploy/compose` guide: requirements, numbered steps with copy-paste commands, and one check that proves it works.
-
-- Docker Compose: an optional overlay in crucible-api's compose bundle (`compose.ingestion.yaml`, alongside `compose.hub.yaml`) adds RabbitMQ and the worker to an existing installation. The worker reads the bundle's SeaweedFS directly (`STORAGE_BACKEND=s3`, `S3_ENDPOINT_URL=http://seaweedfs:8333`) with the key in `secrets/`; a read-only key for the worker is a later improvement in the bundle.
-- Standalone: one `docker run` against an existing API and RabbitMQ.
-- Kubernetes: an example manifest for one tier, with the mounted-mode volume shown for GKE and for Mountpoint for Amazon S3.
-
-## Worker registration
-
-The worker registers the ingestors it bundles with the API (`PUT /workers/{hostname}`, crucible-api #549), so `GET /ingestors` lists what live workers can run instead of a hardcoded list. Registration is advisory: ingestion never waits on it, and a job for an ingestor only another live worker offers goes back to the queue a bounded number of times before running locally. The README covers the details.
-
-## Multiple workers
-
-The postprocessing pipelines (rga-analysis, mosaic-stitch, insitu-aggregation, carrier-segmentation) follow the same pattern against the API's pipelines contract, so they run on the same runtime rather than a shared package. The layout keeps the boundary visible: a generic core in `runtime.py` (connection, passive declare, consume loop, acknowledgement after the work, dead-lettering, health, shutdown, registration) with `storage.py`, and one handler per kind, `ingestion.py` and `postprocessing.py`, chosen by `WORKER_KIND`. Each image installs only its handler's library as an extra.
-
-The postprocessing library exposes `capabilities()` (the installed pipelines, named as in the API's `GET /pipelines`), `get_pipeline(name)` and a `RunContext` that the worker fills with the run, its parameters, an API client, a scratch directory and `local_file(file_name)`, which resolves a dataset file through the worker's storage access. A pipeline raises to fail and must be safe to run twice for one run, since a message can be redelivered while its run is still open.
-
-## Changes outside this repository
-
-- crucible-api: nothing blocks ingestion on an S3 installation (uploaded files are API-managed; the refusal of `storage_backend` other than `gcs` concerns catalog-only records); add `file_mfid` and `contract_version` to the job; document the worker contract; agree queue names and arguments (quorum, delivery limit, dead-letter); add the compose overlay.
-- mf-crucible-deploy: set the Foundry's configuration explicitly in `crucible-prod/ingestion/` (mounts, API URL, queue, secrets through files) before an image without the old defaults reaches production; deliver secrets through the GKE Secret Manager add-on or Kubernetes Secrets; consider queue-length scaling.
-- crucible-ingestion (also maintained by this team): the input interface above, the `fsspec` dependency, rerun safety (skip existing thumbnails), and retiring the `notify-consumer` workflow.
-
-## Migration
-
-Each step keeps production working; production is on API 3.3.1 and mounted access until its 4.0 cut-over.
-
-1. Done: rename the repository and package; remove the auto-bump; Dockerfile hygiene; pin a released library.
-2. Done: generic configuration with the Foundry's current values supplied by its deployment, reading through the existing mounts; same queues and message format. Heartbeat-safe threading and `prefetch_count=1`. First release to ghcr; the Foundry deploys it from `mf-crucible-deploy`.
-3. Direct reads from GCS and S3 in the worker (released in 0.3.0). The ingestor input interface in crucible-ingestion; signed-link references in the worker (with `file_mfid` from the API, or looked up from the request); the compose overlay and the quick start. Then the benchmark that decides whether the Foundry keeps its mounts.
-4. Quorum queues with dead-lettering, coordinated with the API: the worker's definitions and `QUEUE_DECLARE=passive` are implemented; each deployment cuts over when its broker loads the definitions.
-5. Done in 0.7.0: one runtime for ingestion and postprocessing, published as two images, with the repository renamed to crucible-worker.
-
-## Open questions
-
-- Who declares queues: the API on publish, the worker on start, or both with identical arguments (required for quorum queues).
-- Whether the API should bound tier sizes by the largest file a tier's scratch disk can hold, for path-only parsers reading remote input.
-- How signed links behave with range requests and without `HEAD` on SeaweedFS, S3 and GCS; verify on each before relying on it.
-- Whether to keep a temporary Secret Manager fallback in the image for the Foundry's first release, or move straight to secret files (which needs the add-on and the access grants above first).
-- The Foundry broker's RabbitMQ version: quorum queue delivery limits and at-least-once dead-lettering depend on it, so check it before step 4.
-
-## References
-
-- RabbitMQ quorum queues (delivery limit, poison message handling, at-least-once dead-lettering): https://www.rabbitmq.com/docs/quorum-queues
-- Pika connection adapters and `add_callback_threadsafe`: https://pika.readthedocs.io/en/stable/modules/adapters/ ; long tasks blocking heartbeats: https://github.com/pika/pika/issues/418
-- GKE Cloud Storage FUSE CSI driver: https://docs.cloud.google.com/kubernetes-engine/docs/concepts/cloud-storage-fuse-csi-driver ; performance tuning (file cache, parallel downloads): https://docs.cloud.google.com/kubernetes-engine/docs/how-to/cloud-storage-fuse-csi-driver-perf
-- Mountpoint for Amazon S3 CSI driver: https://docs.aws.amazon.com/eks/latest/userguide/s3-csi.html
-- rclone Docker volume plugin: https://rclone.org/docker/
-- Queue-length autoscaling with KEDA (Zapier's experience with CPU-based scaling of queue workers): https://www.cncf.io/blog/2022/01/21/keda-at-zapier/
-- fsspec HTTP filesystem and caching: https://filesystem-spec.readthedocs.io/en/latest/_modules/fsspec/implementations/http.html ; block caching for h5py over HTTP: https://earthaccess.readthedocs.io/en/stable/user/howto/fsspec/ ; tuning block size and cache type: https://docs.astropy.org/en/stable/io/fits/usage/cloud.html ; h5py-tuned remote file: https://pypi.org/project/remfile/0.1.7
-- crucible-api single-host installation and storage model: `deploy/compose/README.md` and `deploy/compose/docs/storage.md` in crucible-api
+- Signed links: read files through a short-lived link from the API (`GET /files/{file_mfid}/download_link`), for workers outside the store's network. Needs `file_mfid` in the job and a server address the worker can reach.
+- Partial reads: crucible-ingestion ingestors read through `open()` (byte ranges) or `local_path()` (a full download), so most read only the headers of large files. Then measure signed links against the Foundry's gcsfuse mounts to decide whether to keep the mounts.
+- Rerun safety in crucible-ingestion: skip existing thumbnails.
+- A `contract_version` in each job, so a worker can refuse a message it does not understand.
+- A single-host quick start: a Docker Compose overlay in crucible-api's bundle adding RabbitMQ and the worker.
