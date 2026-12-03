@@ -1,6 +1,6 @@
 # Releasing the worker
 
-A `vX.Y.Z` tag publishes `ghcr.io/molecularfoundrycrucible/crucible-ingestion-worker:X.Y.Z` (and `:X.Y` for a final release) through `.github/workflows/release-image.yml`. The workflow checks that the tag equals the `version` in `pyproject.toml`, runs the tests, and builds the image from `uv.lock`. Run it by hand from the Actions tab for a build-only dry run; a manual run never publishes.
+A `vX.Y.Z` tag publishes `ghcr.io/molecularfoundrycrucible/crucible-worker-ingestion:X.Y.Z` and `crucible-worker-postprocessing:X.Y.Z` (and `:X.Y` for a final release) through `.github/workflows/release-image.yml`. The workflow checks that the tag equals the `version` in `pyproject.toml`, runs the tests, and builds both images from `uv.lock`. Run it by hand from the Actions tab for a build-only dry run; a manual run never publishes.
 
 ## Changelog
 
@@ -8,8 +8,8 @@ A `vX.Y.Z` tag publishes `ghcr.io/molecularfoundrycrucible/crucible-ingestion-wo
 
 - Add an entry under `Unreleased` in the same change, for anything an operator notices: settings, image, job handling. Internal changes get no entry.
 - Each entry is one short line stating what changed. No rationale, background or narration.
-- Sections, in this order, only when used: `Breaking changes`, `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`.
-- At release, each version starts with a one-line summary of the release, ending with the bundled crucible-ingestion version.
+- Sections, in this order, only when used: `Breaking changes`, `Upgrade notes` (one imperative line per action an operator must take), `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`.
+- At release, each version starts with a one-line summary of the release, ending with the bundled crucible-ingestion and crucible-postprocessing versions.
 
 ## Cutting a release
 
@@ -28,9 +28,9 @@ A `vX.Y.Z` tag publishes `ghcr.io/molecularfoundrycrucible/crucible-ingestion-wo
 
    ```bash
    awk '/^## \[X.Y.Z\]/{f=1;next} /^(## |\[)/{f=0} f' CHANGELOG.md > notes.md
-   gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file notes.md rabbitmq/50-crucible-ingestion-worker.json
+   gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file notes.md rabbitmq/50-crucible-worker-*.json
    ```
 
-7. Check the published digest (in the workflow summary) and its labels, `org.opencontainers.image.version` and `gov.lbl.crucible.ingestion.version`.
+7. Check each published digest (in the workflow summary) and its labels, `org.opencontainers.image.version` and `gov.lbl.crucible.<kind>.version`.
 
 Deploying a release is the deployment's own step; the Molecular Foundry pins the digest in mf-crucible-deploy.

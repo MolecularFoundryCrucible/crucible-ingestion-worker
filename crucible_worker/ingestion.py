@@ -1,24 +1,20 @@
-import functools
 import json
 import logging
 import os
-import signal
 import tempfile
-import threading
 import time
 from contextlib import contextmanager
 from importlib.metadata import version
-from pathlib import Path
 from typing import Callable, Iterable, Iterator, Optional, Tuple
 
 import requests
 
-from crucible_ingestion import data_ingestion
-from crucible_ingestion.ingestors.registry import SELECTABLE
+from crucible_ingestion import data_ingestion, set_client
+from crucible_ingestion.ingestors.registry import SELECTABLE, capabilities
 from crucible_ingestion.utils import get_ingestion_githash
 
 from .config import Config
-from .registration import Registration, registration_body
+from .runtime import give_up
 from .storage import ObjectStorage, file_exists, local_name, resolve_path
 
 logger = logging.getLogger(__name__)
@@ -28,23 +24,12 @@ MAX_INGEST_RETRIES = 5
 REQUEUE_DELAY = 10
 MAX_REQUEUES = 30
 
-
-def give_up(ch, method, body: bytes, config: Config) -> None:
-    """Ends a job that cannot succeed. With passive queues the message is rejected and the broker
-    dead-letters it, keeping its properties; otherwise it is copied to FAILED_QUEUE."""
-    if config.queue_declare == "passive":
-        ch.basic_reject(delivery_tag=method.delivery_tag, requeue=False)
-    else:
-        ch.basic_publish(exchange="", routing_key=config.failed_queue, body=body)
-        ch.basic_ack(delivery_tag=method.delivery_tag)
-
-
 def ingestion_version() -> str:
     """The crucible-ingestion commit for a git install, else its package version."""
     return get_ingestion_githash() or version("crucible-ingestion")
 
 
-class JobHandler:
+class Handler:
     """Handles one ingestion job message; used as the RabbitMQ consumer callback.
 
     Message fields: filename (storage path), reqid (ingestion request), dsid
@@ -61,6 +46,17 @@ class JobHandler:
         self.version = ingestion_version()
         self.live_ingestors = live_ingestors or self._fetch_live_ingestors
         self.requeues: dict = {}
+        set_client(client)
+
+    kind = "ingestion"
+    package = "crucible-ingestion"
+
+    @property
+    def package_version(self) -> str:
+        return version(self.package)
+
+    def capabilities(self) -> list:
+        return capabilities()
 
     def __call__(self, ch, method, props, body) -> None:
         try:
@@ -185,147 +181,3 @@ class JobHandler:
             self.storage.download(*remote, path)
             yield path
 
-
-class ThreadSafeChannel:
-    """Channel calls made from a job thread, run on the connection's thread in order."""
-
-    def __init__(self, connection, channel):
-        self._connection = connection
-        self._channel = channel
-
-    def basic_publish(self, exchange, routing_key, body) -> None:
-        self._connection.add_callback_threadsafe(
-            functools.partial(self._channel.basic_publish, exchange=exchange, routing_key=routing_key, body=body))
-
-    def basic_ack(self, delivery_tag) -> None:
-        self._connection.add_callback_threadsafe(functools.partial(self._channel.basic_ack, delivery_tag=delivery_tag))
-
-    def basic_nack(self, delivery_tag, requeue) -> None:
-        self._connection.add_callback_threadsafe(
-            functools.partial(self._channel.basic_nack, delivery_tag=delivery_tag, requeue=requeue))
-
-    def basic_reject(self, delivery_tag, requeue) -> None:
-        self._connection.add_callback_threadsafe(
-            functools.partial(self._channel.basic_reject, delivery_tag=delivery_tag, requeue=requeue))
-
-
-class Consumer:
-    """Runs each job in a thread so the connection keeps serving heartbeats, and
-    drains the running job on shutdown."""
-
-    def __init__(self, connection, channel, handler: JobHandler, config: Config,
-                 clock: Callable[[], float] = time.monotonic):
-        self.connection = connection
-        self.channel = channel
-        self.handler = handler
-        self.config = config
-        self.clock = clock
-        self.job: Optional[threading.Thread] = None
-        self.stopping = False
-
-    def on_message(self, ch, method, props, body) -> None:
-        proxy = ThreadSafeChannel(self.connection, ch)
-        self.job = threading.Thread(target=self._run, args=(proxy, method, props, body), name="job", daemon=True)
-        self.job.start()
-
-    def _run(self, proxy, method, props, body) -> None:
-        try:
-            self.handler(proxy, method, props, body)
-        except Exception:
-            logger.exception("Unhandled error, giving up on the message")
-            give_up(proxy, method, body, self.config)
-
-    def _beat(self) -> None:
-        if self.config.health_file:
-            Path(self.config.health_file).touch()
-        self.connection.call_later(self.config.health_interval, self._beat)
-
-    def request_stop(self, *_) -> None:
-        if not self.stopping:
-            self.stopping = True
-            logger.info("Shutdown requested; no new jobs, finishing the current one")
-            self.connection.add_callback_threadsafe(self.channel.stop_consuming)
-
-    def run(self) -> None:
-        self._beat()
-        self.channel.basic_consume(queue=self.config.queue, auto_ack=False, on_message_callback=self.on_message)
-        self.channel.start_consuming()
-        deadline = self.clock() + self.config.shutdown_timeout
-        while self.job is not None and self.job.is_alive() and self.clock() < deadline:
-            self.connection.process_data_events(time_limit=1)
-        self.connection.process_data_events(time_limit=0)
-        if self.job is not None and self.job.is_alive():
-            logger.warning(f"Job still running after {self.config.shutdown_timeout}s; it will be redelivered")
-        self.connection.close()
-
-
-class QueueMissing(RuntimeError):
-    pass
-
-
-def connect(config: Config):
-    import pika
-
-    parameters = pika.ConnectionParameters(host=config.rabbitmq_host,
-                                           port=config.rabbitmq_port,
-                                           virtual_host=config.rabbitmq_vhost,
-                                           credentials=pika.PlainCredentials(config.rabbitmq_user,
-                                                                             config.rabbitmq_password),
-                                           heartbeat=config.rabbitmq_heartbeat)
-    connection = pika.BlockingConnection(parameters)
-    channel = connection.channel()
-    if config.queue_declare == "passive":
-        try:
-            channel.queue_declare(queue=config.queue, passive=True)
-        except pika.exceptions.ChannelClosedByBroker as err:
-            connection.close()
-            # A user without configure permission gets 403, not 404, for a queue that does not exist.
-            raise QueueMissing(f"Queue {config.queue} is missing, or {config.rabbitmq_user} may not read it "
-                               f"({err.reply_code} {err.reply_text}); load the definitions that declare it "
-                               f"and grant read on it, or set QUEUE_DECLARE=declare") from None
-        return connection, channel
-    for queue in (config.queue, config.failed_queue, config.not_supported_queue):
-        if queue:
-            channel.queue_declare(queue=queue)
-    return connection, channel
-
-
-def main(env=os.environ) -> None:
-    from crucible import CrucibleClient
-    from crucible_ingestion import set_client
-
-    from .config import load_config
-
-    config = load_config(env)
-    logging.getLogger().setLevel(config.log_level)
-    try:
-        connection, channel = connect(config)
-    except QueueMissing as err:
-        logger.error(str(err))
-        raise SystemExit(1) from None
-    client = CrucibleClient(api_url=config.api_url, api_key=config.api_key)
-    set_client(client)
-    handler = JobHandler(config, client)
-    channel.basic_qos(prefetch_count=config.prefetch_count)
-    consumer = Consumer(connection, channel, handler, config)
-    try:
-        registration = Registration(config, registration_body(config))
-        registration.start()
-    except Exception as err:
-        registration = None
-        logger.warning(f"Not registering with the API: {err}")
-
-    def stop(*_) -> None:
-        consumer.request_stop()
-        # Deregistering now, not after the drain, keeps the retries inside the pod's grace period.
-        if registration is not None:
-            registration.stop()
-
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
-    logger.info(f"[*] Waiting for messages on {config.queue} (crucible-ingestion {handler.version})")
-    try:
-        consumer.run()
-    finally:
-        if registration is not None:
-            registration.stop().join()

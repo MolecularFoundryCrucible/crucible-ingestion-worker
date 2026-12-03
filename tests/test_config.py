@@ -2,11 +2,11 @@ import json
 
 import pytest
 
-from crucible_ingestion_worker import config as config_mod
-from crucible_ingestion_worker.config import ConfigError, load_config, read_secret
+from crucible_worker import config as config_mod
+from crucible_worker.config import ConfigError, load_config, read_secret
 
 BASE = {
-    "CRUCIBLE_API_URL": "https://crucible.example/api/v3",
+    "WORKER_KIND": "ingestion", "CRUCIBLE_API_URL": "https://crucible.example/api/v3",
     "CRUCIBLE_API_KEY": "key",
     "RABBITMQ_HOST": "rabbit",
     "RABBITMQ_PASSWORD": "pw",
@@ -37,7 +37,7 @@ def test_foundry_style_config():
     assert c.storage_exists_check == "gcs"
 
 
-@pytest.mark.parametrize("missing", ["CRUCIBLE_API_URL", "RABBITMQ_HOST", "QUEUE"])
+@pytest.mark.parametrize("missing", ["WORKER_KIND", "CRUCIBLE_API_URL", "RABBITMQ_HOST", "QUEUE"])
 def test_required_settings(missing):
     env = {k: v for k, v in BASE.items() if k != missing}
     with pytest.raises(ConfigError, match=missing):
