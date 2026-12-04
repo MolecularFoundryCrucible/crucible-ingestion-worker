@@ -8,11 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.8.1] - 2026-12-03
 
-Thumbnails for Bio-Logic EC-Lab files by technique. crucible-ingestion 0.3.8, crucible-postprocessing 0.1.0.
+Thumbnails for Bio-Logic EC-Lab files by technique. crucible-ingestion 0.3.9, crucible-postprocessing 0.1.0.
 
 ### Changed
 
 - Bio-Logic `.mpt` ingestion draws thumbnails by technique (current and potential vs time, current vs potential by cycle, or a Nyquist plot) and replaces them on re-ingestion.
+
+### Fixed
+
+- Attolight cathodoluminescence and `.sur` ingestion recognise files from their original name, not the storage path.
 
 ## [0.8.0] - 2026-12-03
 
