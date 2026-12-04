@@ -461,7 +461,7 @@ wheels = [
 
 [[package]]
 name = "crucible-ingestion"
-version = "0.3.8"
+version = "0.3.9"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aicspylibczi" },
@@ -484,9 +484,9 @@ dependencies = [
     { name = "tifffile", version = "2026.11.12", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "xmltodict" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c4/9c/c9a740ab9055e39709b99e4b05468e521542d3b13a80c68aef7fed2de7a6/crucible_ingestion-0.3.8.tar.gz", hash = "sha256:e931d7a938fc5fb9f7eb6cc93343c7cf9b888e5369c57dfc90ef18e83b12844c", size = 397103, upload-time = "2026-12-03T20:14:20.349Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a4/0f/c8aebdff5e36e9f1e0ecc400436796cc49a51be9e836b8491df23e2240c0/crucible_ingestion-0.3.9.tar.gz", hash = "sha256:3ef713a37f20a101d494a06dc5e31403b916be85c1b9ba5fb2492d4cae0745f7", size = 397101, upload-time = "2026-12-04T00:07:59.999Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a0/a1/ae5cf6be43f80121409efeb4cf356bd94b1fb6b18bdfd91f8041a1ed73de/crucible_ingestion-0.3.8-py3-none-any.whl", hash = "sha256:e84b5665f70104ed8b9def390ca6b683d98f6e760fee864aa2a8f7bba51e44dd", size = 114068, upload-time = "2026-12-03T20:14:19.295Z" },
+    { url = "https://files.pythonhosted.org/packages/e6/45/4861347f084fbffa91ffc6e14eafb79b44d823d414887a19a4f00e6d4b5a/crucible_ingestion-0.3.9-py3-none-any.whl", hash = "sha256:6ab3519f6eb1118bd2f07e642c0185cd8271946204a939cd326e90ff7763f88f", size = 114077, upload-time = "2026-12-04T00:07:58.632Z" },
 ]
 
 [[package]]
@@ -552,7 +552,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "crucible-ingestion", marker = "extra == 'ingestion'", specifier = "==0.3.8" },
+    { name = "crucible-ingestion", marker = "extra == 'ingestion'", specifier = "==0.3.9" },
     { name = "crucible-postprocessing", extras = ["rga", "carrier", "insitu"], marker = "extra == 'postprocessing'", specifier = "==0.1.0" },
     { name = "google-cloud-secret-manager", specifier = ">=2.27.0" },
     { name = "nano-crucible", specifier = ">=4.0.1" },
